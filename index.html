@@ -262,12 +262,17 @@ function trySpawnBoss(force = false) {
   save();
 }
 
+function bossRotateAt(b, now = Date.now()) {
+  const base = b.spawnedAt || now;
+  return b.rotateAt || (base + BOSS_ROTATE_INTERVAL);
+}
+
 function checkBossRotation() {
   const h = rpg();
   const b = h.boss;
   if (!b) return false;
   const now = Date.now();
-  const rotateAt = b.rotateAt || ((b.lastHitAt || b.spawnedAt || now) + BOSS_ROTATE_INTERVAL);
+  const rotateAt = bossRotateAt(b, now);
   if (now < rotateAt) return false;
 
   const oldName = b.name;
@@ -279,7 +284,7 @@ function checkBossRotation() {
       say(
         nb.lvl > h.lvl + 2
           ? `🔄 ${oldName} сменился на ${nb.name}, но ты ${h.lvl} ур. Доступны боссы до ${h.lvl + 2} ур.`
-          : `🔄 Босса не трогали 7 минут — появился ${nb.name} (${nb.hp} HP)!`
+          : `🔄 Прошло 7 минут — появился ${nb.name} (${nb.hp} HP)!`
       );
     }
   }
@@ -409,7 +414,7 @@ function drawDungeon() {
     R("#1a1a1a", b.x - bw / 2 - 1, b.y - 28, bw + 2, 7);
     R("#e8364b", b.x - bw / 2, b.y - 27, Math.round(bw * pct), 5);
     text(`${b.name}: ${b.hp}/${b.maxHp}`, b.x, b.y - 31);
-    const rotLeft = Math.max(0, Math.ceil(((b.rotateAt || ((b.lastHitAt || b.spawnedAt || Date.now()) + BOSS_ROTATE_INTERVAL)) - Date.now()) / 1000));
+    const rotLeft = Math.max(0, Math.ceil((bossRotateAt(b) - Date.now()) / 1000));
     const rMin = Math.floor(rotLeft / 60);
     const rSec = rotLeft % 60;
     text(`Смена через ${rMin}:${String(rSec).padStart(2, "0")}`, b.x, 62);
@@ -485,7 +490,8 @@ function hitBoss() {
   }
   const nowHit = Date.now();
   h.boss.lastHitAt = nowHit;
-  h.boss.rotateAt = nowHit + BOSS_ROTATE_INTERVAL;
+  if (!h.boss.spawnedAt) h.boss.spawnedAt = nowHit;
+  if (!h.boss.rotateAt) h.boss.rotateAt = h.boss.spawnedAt + BOSS_ROTATE_INTERVAL;
   hitFlash = nowHit + 140;
   if (h.boss.hp <= 0) {
     const bLvl = h.boss.lvl;
@@ -1189,7 +1195,10 @@ function begin(text) {
   if (!s.mown) { s.mown = Date.now(); save(); }
   if (s.best > 60) { s.best = 0; s.kilo = 0; if (s.record && s.record.sort === "клубника") delete s.record; }
   render(); send(); collect().catch(() => {});
-  setInterval(() => { if (!busy) render(); }, 120);
+  setInterval(() => {
+    checkBossRotation();
+    if (!busy) render();
+  }, 120);
   say("Нажми на грядку, возьми лопату слева внизу или зайди в пещеру справа ⚔️");
 }
 if (tg) { tg.ready(); tg.expand(); }
