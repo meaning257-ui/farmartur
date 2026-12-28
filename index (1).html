@@ -1,0 +1,586 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Клубничная ферма</title>
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<link href="https://fonts.googleapis.com/css2?family=Rubik:wght@400;700&display=swap" rel="stylesheet">
+<style>
+*{box-sizing:border-box;margin:0}
+body{font-family:Rubik,system-ui,sans-serif;background:#5fae3d;color:#4a2a10;min-height:100vh}
+#app{max-width:460px;margin:auto;overflow:hidden}
+header{position:relative;height:190px;background:linear-gradient(#48b6ff,#c9efff);text-align:center;padding-top:12px}
+header.rain{background:linear-gradient(#6d7f99,#b6c3d3)}
+header.rain::after{content:"";position:absolute;inset:0;background:repeating-linear-gradient(105deg,transparent 0 18px,#fff8 18px 20px);animation:rain .4s linear infinite}
+@keyframes rain{to{background-position:-10px 40px}}
+h1{font-size:25px;color:#fff;text-shadow:0 3px #b3421c}
+#weather{display:inline-block;margin-top:8px;padding:5px 14px;background:#fff3cf;border:3px solid #a8662a;border-radius:20px;font-size:14px;font-weight:700}
+.barn{position:absolute;right:24px;bottom:22px;width:86px;height:58px;background:#d8432f;border:4px solid #fff;z-index:1}
+.barn::before{content:"";position:absolute;left:-12px;top:-38px;width:102px;height:36px;background:#8c2a1f;clip-path:polygon(50% 0,100% 100%,0 100%)}
+.barn::after{content:"";position:absolute;left:25px;bottom:0;width:28px;height:34px;background:#6b2016;border:3px solid #fff;border-bottom:0}
+.animals{position:absolute;left:20px;bottom:24px;font-size:36px;z-index:1}
+.fence{position:absolute;bottom:0;width:100%;height:30px;background:linear-gradient(transparent 8px,#f3d29a 8px 14px,transparent 14px),repeating-linear-gradient(90deg,#f3d29a 0 12px,transparent 12px 34px)}
+#beds{display:grid;grid-template-columns:1fr 1fr;gap:14px;padding:18px}
+.bed{height:140px;border:6px solid #c9853c;border-radius:22px;background:repeating-linear-gradient(#94603a 0 18px,#774a2b 18px 26px);box-shadow:0 7px #3f7f27,inset 0 4px 10px #0006;color:#fff;font-weight:700;text-shadow:0 2px #0008;display:flex;flex-direction:column;align-items:center;justify-content:center}
+.bed b{font-size:56px;text-shadow:0 6px 4px #0005}
+.bed.ready{border-color:#ffd83d;animation:glow 1s infinite alternate}
+.bed.ready b{animation:hop .6s infinite alternate}
+@keyframes hop{to{transform:translateY(-10px) scale(1.1)}}
+@keyframes glow{to{box-shadow:0 0 22px 6px #ffe566}}
+.locked{opacity:.55;filter:grayscale(.6)}
+#msg{margin:0 16px;padding:12px;background:#fff3cf;border:4px solid #a8662a;border-radius:18px;text-align:center;font-weight:700;white-space:pre-line}
+nav{display:grid;gap:10px;gap:10px;padding:16px}
+button{font:700 15px Rubik,system-ui,sans-serif;padding:14px 4px;color:#fff;text-shadow:0 2px #0006;border:3px solid #fff;border-radius:20px;background:#f59f00;box-shadow:0 6px #a35f00}
+#water{background:#2596e8;box-shadow:0 6px #14609c}
+#harvest{background:#e8364b;box-shadow:0 6px #9e1426}
+button:active{transform:translateY(5px);box-shadow:none}
+#stats{margin:0 16px 20px;padding:10px;background:#8c5226;color:#ffe9b0;border-radius:14px;text-align:center;font-weight:700;line-height:1.6}
+@media (prefers-reduced-motion:reduce){*,*::after{animation:none!important}}
+#scene{display:block;width:100%;image-rendering:auto}
+#weather{margin:8px;text-align:center;font-weight:700;color:#fff;text-shadow:0 2px #0008}
+#scene{cursor:pointer;touch-action:manipulation}
+#top,#shop{margin:0 16px 12px;padding:12px;background:#fff3cf;border-radius:14px;text-align:center;font-weight:700}
+#top button,#shop button{margin:4px}
+#weather{width:fit-content;margin:8px auto;padding:6px 16px;background:#fff3cf;color:#4a2a10;text-shadow:none;border:3px solid #a8662a;border-radius:20px}
+#store{margin:0 16px;padding:12px;background:#fff3cf;border-radius:14px;text-align:center;white-space:pre-line;line-height:1.8}
+#goods{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin-bottom:10px}
+#goods div{height:58px;border:3px solid #a8662a;border-radius:10px;background:#e9c98f;font-size:13px;font-weight:700;line-height:1.4;display:flex;align-items:center;justify-content:center}
+#store button,#market button{margin:4px}
+#market{margin:0 16px 12px;padding:12px;background:#fff3cf;border-radius:14px;text-align:center}
+#price{width:100%;padding:12px;margin-top:8px;font:700 16px Rubik,sans-serif;border:3px solid #a8662a;border-radius:10px}
+#goods div.picked{border-color:#e8364b;background:#fff}
+</style>
+</head>
+<body>
+<div id="app">
+  <p id="weather"></p>
+  <canvas id="scene" width="540" height="660" role="img"></canvas>
+  <p id="msg" aria-live="polite">Посади клубнику, полей и подожди 5 минут.</p>
+  <div id="store" hidden><div id="goods"></div><button id="sell">Продать всё оптом</button>
+    <div id="offer" hidden><input id="price" type="number" min="1" max="999" inputmode="numeric" placeholder="Цена в монетах"><button id="list">Выставить на рынок</button></div>
+    <button id="close">✖ Закрыть склад</button></div>
+  <div id="market" hidden></div>
+  <div id="shop" hidden></div>
+  <nav><button id="seed">Сажаю: 🍓 клубнику (бесплатно)</button><button id="shovel">🪏 Лопата</button><button id="shopbtn">🌱 Магазин семян</button><button id="bazaar">🏪 Рынок</button><button id="rating">🏆 Рейтинг</button></nav>
+  <div id="top" hidden></div>
+  <p id="stats"></p>
+</div>
+<script>
+const tg = window.Telegram && window.Telegram.WebApp;
+const cloud = tg && tg.isVersionAtLeast("6.9") ? tg.CloudStorage : null;
+const GROW = 5 * 60 * 1000, GOALS = [1, 3, 7], START = Date.UTC(2026, 11, 28);
+const SEASONS = ["🌱 Весна", "☀️ Лето", "🍂 Осень", "❄️ Зима"];
+let s = { coins: 0, big: 0, kilo: 0, best: 0, beds: [null] };
+const $ = id => document.getElementById(id);
+
+function day() {
+  const d = new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Warsaw" }).format(new Date());
+  return Math.max(0, Math.round((Date.parse(d) - START) / 86400000));
+}
+const season = () => Math.floor(day() / 7) % 4;
+// Дождь вычисляется по номеру дня, поэтому он одинаков у всех игроков
+function raining() {
+  let h = Math.imul(day() + 1, 2654435761) >>> 0;
+  h = Math.imul(h ^ (h >>> 16), 2246822519) >>> 0;
+  return season() === 0 && (h >>> 8) % 100 < 20;
+}
+const grow = b => b.crop === "radish" ? 15 * 60000 : GROW;
+const ripe = b => b && b.watered && Date.now() >= b.watered + grow(b);
+
+function save() {
+  const text = JSON.stringify(s);
+  try { localStorage.setItem("farm2", text); } catch (e) {}
+  if (cloud) cloud.setItem("farm2", text);
+}
+const ctx = $("scene").getContext("2d");
+ctx.scale(3, 3);
+const R = (c, x, y, w, h) => { ctx.fillStyle = c; ctx.fillRect(x, y, w, h); };
+function text(t, x, y) {
+  ctx.font = "700 8px Rubik,sans-serif"; ctx.textAlign = "center";
+  const w = ctx.measureText(t).width + 8; R("#4a2a10cc", x - w / 2, y - 8, w, 11); ctx.fillStyle = "#fff3cf"; ctx.fillText(t, x, y);
+}
+let shaking = -1, shakeEnd = 0, banner = null;
+const INK = "#2b1a0e";
+function shape(color, pts) {
+  ctx.beginPath(); pts.forEach(([x, y], i) => i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)); ctx.closePath();
+  ctx.fillStyle = color; ctx.fill(); ctx.strokeStyle = INK; ctx.lineWidth = 1; ctx.lineJoin = "round"; ctx.stroke();
+}
+const box = (c, x, y, w, h) => shape(c, [[x, y], [x + w, y], [x + w, y + h], [x, y + h]]);
+function oval(color, x, y, rx, ry) { ctx.beginPath(); ctx.ellipse(x, y, rx, ry, 0, 0, 7); ctx.fillStyle = color; ctx.fill(); }
+function tree(x, y, leaf, light) {
+  oval("#0003", x + 13, y + 32, 13, 4);
+  shape("#9a5426", [[x + 10, y + 18], [x + 15, y + 18], [x + 17, y + 29], [x + 21, y + 33], [x + 14, y + 31], [x + 5, y + 33], [x + 9, y + 28]]);
+  if (x === shaking && Date.now() < shakeEnd) {
+    for (let k = 0; k < 6; k++) R(light, x + k * 5 - 2, y + 24 + (Date.now() / 12 + k * 7) % 18, 3, 2);
+    x += Math.round(Math.sin(Date.now() / 25) * 3);
+  }
+  const puffs = [[6, 14, 8], [19, 14, 8], [12, 8, 9], [13, 18, 8]];
+  for (const [a, b, r] of puffs) oval(INK, x + a, y + b, r + 1, r + 1);
+  for (const [a, b, r] of puffs) oval(leaf, x + a, y + b, r, r);
+  for (const [a, b] of [[8, 6], [15, 4], [4, 13], [19, 11], [11, 14]]) shape(light, [[x + a - 3, y + b + 2], [x + a, y + b - 3], [x + a + 4, y + b + 1]]);
+}
+function scene() {
+  R("#6cbd3c", 0, 0, 180, 220);
+  for (let i = 0; i < 260; i++) R(i % 2 ? "#57a532" : "#8ad24e", (i * 47) % 180, (i * 89) % 220, 2, 1);
+  R("#e8a83a", 10, 70, 160, 140); R("#e8a83a", 66, 62, 30, 10);
+  for (let i = 0; i < 120; i++) R("#d4922c", 12 + (i * 53) % 155, 72 + (i * 31) % 135, 2, 1);
+  const g = stage();
+  if (g) for (let i = 0; i < 70 + g * 35; i++) {
+    const side = i % 4 === 3;
+    const x = side ? (i % 8 === 3 ? i % 7 : 171 + i % 7) : (i * 37) % 178;
+    const y = side ? 75 + (i * 29) % 125 : i % 5 ? 14 + (i * 23) % 55 : 214 + i % 6;
+    const h = [0, 3, 6, 9, 14][g];
+    R("#2f7a18", x, y - h, 1, h); R("#46a024", x + 2, y - h + 2, 1, h - 2);
+    if (g > 2) R("#2f7a18", x - 2, y - h + 4, 1, h - 4);
+    if (g === 4) R("#d9d45a", x, y - h - 2, 1, 3);
+  }
+  // домик
+  R("#b9742f", 52, 30, 60, 34); for (let y = 36; y < 64; y += 6) R("#99591f", 52, y, 60, 1);
+  shape("#c8422c", [[45, 33], [66, 6], [98, 6], [119, 33]]);
+  for (let y = 14; y < 32; y += 7) R("#96291b", 62 - (y - 6) / 2, y, 40 + (y - 6), 1);
+  ctx.strokeStyle = INK; ctx.lineWidth = 1; ctx.strokeRect(52, 33, 60, 31);
+  box("#6b3f1d", 76, 44, 13, 20); R("#f2c14e", 85, 54, 2, 2);
+  for (const x of [58, 96]) { R("#fff3cf", x, 41, 12, 11); R("#5fb8ee", x + 2, 43, 8, 7); R("#fff3cf", x + 5, 43, 2, 7); }
+  tree(4, 6, "#2e7d32", "#55a63a"); tree(150, 4, "#d970b0", "#f6b3da"); tree(122, 20, "#2e7d32", "#55a63a");
+  // колодец
+  oval("#0003", 156, 111, 18, 5);
+  box("#8d8a72", 141, 94, 28, 16); oval("#aaa78c", 155, 94, 14, 5); oval("#14222e", 155, 94, 10, 3);
+  for (let x = 142; x < 166; x += 8) box("#77745e", x, 101, 7, 5);
+  box("#b8641f", 142, 80, 4, 18); box("#b8641f", 164, 80, 4, 18);
+  shape("#e08a2c", [[137, 83], [155, 72], [173, 83], [170, 86], [155, 78], [140, 86]]);
+  // бочка, ящик и камни
+  box("#c4701f", 4, 88, 10, 14); box("#8d8d95", 3, 91, 12, 2); box("#8d8d95", 3, 98, 12, 2);
+  box("#b8581c", 167, 126, 11, 11); shape("#d9782c", [[167, 126], [170, 122], [180, 122], [178, 126]]);
+  for (const [x, y] of [[5, 150], [172, 172], [126, 66]]) shape("#77745e", [[x - 5, y + 4], [x - 3, y - 2], [x + 2, y - 4], [x + 6, y + 4]]);
+  // забор
+  box("#c4701f", -2, 207, 184, 3); box("#c4701f", -2, 213, 184, 3);
+  for (let x = 2; x < 180; x += 16) box("#e08a2c", x, 204, 5, 15);
+}
+const PHRASES = ["Ох, спина!", "Расти, клубничка!", "Хороший денёк!", "Где моя шляпа?", "Пора бы перекусить", "Мечтаю о ягоде на кило", "Куры опять шумят"];
+let inside = false, phrase = "", until = 0, next = Date.now() + 30000;
+// стадии травы: через 15 мин, 30 мин, 2 ч и 6 ч после стрижки
+const STAGES = [15, 30, 120, 360];
+const stage = () => STAGES.filter(m => Date.now() - (s.mown || 0) >= m * 60000).length;
+function bubble() {
+  if (Date.now() > next) { phrase = PHRASES[Math.floor(Math.random() * PHRASES.length)]; until = Date.now() + 3500; next = Date.now() + 60000 + Math.random() * 60000; }
+  if (Date.now() > until) return;
+  ctx.font = "700 8px Rubik,sans-serif"; ctx.textAlign = "center";
+  const w = ctx.measureText(phrase).width + 8;
+  const x = Math.min(178 - w / 2, Math.max(2 + w / 2, inside ? 82 : fx)), y = inside ? 24 : fy - 40;
+  R("#fff", x - w / 2, y - 9, w, 13); R("#fff", x - 2, y + 4, 4, 3);
+  ctx.fillStyle = "#4a2a10"; ctx.fillText(phrase, x, y);
+}
+function mower() {
+  ctx.save(); ctx.translate(119, 124);
+  R("#4a2a10", 33, 60, 2, 10); R("#4a2a10", 30, 59, 8, 2);
+  R("#d8432f", 22, 68, 16, 7); R("#222", 21, 74, 5, 5); R("#222", 34, 74, 5, 5);
+  if (!s.mower) text("5 монет", -1, 74);
+  ctx.restore();
+}
+function shed() {
+  R("#a8662a", 20, 188, 26, 18); R("#6b3f1d", 17, 184, 32, 6); R("#4a2a10", 28, 194, 10, 12);
+}
+function man() {
+  if (inside) { R("#ffe566", 60, 43, 8, 7); R("#ffe566", 98, 43, 8, 7); return; }
+  ctx.save(); ctx.translate(fx - 155, fy - 169);
+  // фермер
+  R("#e9c25a", 146, 140, 18, 3); R("#e9c25a", 150, 135, 10, 6); R("#f2b98a", 151, 143, 8, 8);
+  R("#333", 152, 146, 2, 2); R("#333", 156, 146, 2, 2); R("#2f6fc0", 149, 151, 12, 13);
+  R("#d8432f", 146, 152, 3, 8); R("#d8432f", 161, 152, 3, 8); R("#4a2a10", 149, 164, 4, 5); R("#4a2a10", 157, 164, 4, 5);
+  if (water) { R("#aaa", 164, 156, 9, 9); R("#2596e8", 165, 156, 7, 3); }
+  ctx.restore();
+}
+function plot(i, x, y) {
+  const open = i < s.beds.length, b = s.beds[i];
+  R(!open ? "#c98f3a" : b && b.watered ? "#4f2e17" : "#a06a3a", x, y, 54, 42);
+  if (!open) { R("#666", x + 23, y + 8, 8, 8); R("#f2c14e", x + 20, y + 14, 14, 11); return text("Закрыто", x + 27, y + 37); }
+  for (let j = 4; j < 42; j += 10) R(b && b.watered ? "#3a200f" : "#7a4a26", x + 2, y + j, 50, 3);
+  if (!b) return;
+  for (let k = 0; k < 6; k++) {
+    const px = x + 7 + (k % 3) * 16, py = y + 9 + Math.floor(k / 3) * 17;
+    if (!b.watered) { R("#f3d29a", px + 2, py + 4, 3, 3); continue; }
+    if (b.crop === "radish") {
+      R("#55c23a", px, py - 4, 2, 8); R("#55c23a", px + 4, py - 3, 2, 7);
+      if (ripe(b)) { R("#d6246e", px - 1, py + 3, 8, 6); R("#fff", px + 2, py + 9, 2, 2); }
+      continue;
+    }
+    if (EXTRA[b.crop]) {
+      R("#2e7d32", px - 2, py, 11, 7);
+      if (ripe(b)) R(EXTRA[b.crop].color, px - 1, py + 1, 9, 8);
+      continue;
+    }
+    R("#2e7d32", px - 2, py, 11, 7); R("#55c23a", px, py - 3, 7, 5);
+    if (ripe(b)) { R("#e8263b", px - 1, py + 3, 5, 5); R("#e8263b", px + 5, py + 1, 4, 4); R("#ffe066", px + 1, py + 5, 1, 1); }
+  }
+  if (ripe(b)) return text("Собирай!", x + 27, y + 40);
+  if (!b.watered) return text("Полей", x + 27, y + 40);
+  const left = Math.ceil((b.watered + grow(b) - Date.now()) / 1000);
+  text(`${Math.floor(left / 60)}:${String(left % 60).padStart(2, "0")}`, x + 27, y + 40);
+}
+// Адрес общей базы рейтинга (Firebase Realtime Database), без / в конце
+const DB = "https://fermaartur-d8ab1-default-rtdb.europe-west1.firebasedatabase.app";
+const BEDS = [[18, 80], [80, 80], [18, 134], [80, 134]];
+const user = (tg && tg.initDataUnsafe && tg.initDataUnsafe.user) || null;
+let fx = 155, fy = 169, water = false, busy = false;
+
+const hour = () => Number(new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/Warsaw", hour: "2-digit", hourCycle: "h23" }).format(new Date()));
+const timeName = h => h < 6 || h >= 21 ? "🌙 Ночь" : h >= 19 ? "🌆 Вечер" : h < 12 ? "🌅 Утро" : "☀️ День";
+function sky() {
+  const h = hour();
+  if (h >= 21 || h < 6) {
+    R("#0b154088", 0, 0, 180, 220); R("#ffe566", 60, 43, 8, 7); R("#ffe566", 98, 43, 8, 7);
+    R("#fff6c2", 112, 6, 7, 7);
+    for (let i = 0; i < 14; i++) R("#fff", (i * 53) % 176, 3 + (i * 29) % 22, 1, 1);
+  } else if (h >= 19) R("#3a1f5c40", 0, 0, 180, 220);
+}
+function talk(t) { banner = { t, x: shaking < 0 ? 90 : shaking + 12, until: Date.now() + 3500 }; }
+function joke() {
+  if (!banner || Date.now() > banner.until) return;
+  ctx.font = "700 7px Rubik,sans-serif"; ctx.textAlign = "center";
+  const w = ctx.measureText(banner.t).width + 8, x = Math.min(178 - w / 2, Math.max(2 + w / 2, banner.x));
+  R("#4a2a10", x - w / 2 - 1, 41, w + 2, 13); R("#fff", x - w / 2, 42, w, 11);
+  ctx.fillStyle = "#4a2a10"; ctx.fillText(banner.t, x, 50);
+}
+function render() {
+  if (raining()) s.beds.forEach(b => { if (b && !b.watered) { b.watered = Date.now(); save(); } });
+  $("weather").textContent = `${SEASONS[season()]}, день ${day() % 7 + 1} из 7. ${raining() ? "🌧 Дождь" : "🌤 Без дождя"}. ${timeName(hour())}`;
+  scene();
+  BEDS.forEach(([x, y], i) => plot(i, x, y));
+  mower();
+  shed();
+  man();
+  if (raining()) {
+    R("#1f3a6644", 0, 0, 180, 220);
+    for (let i = 0; i < 70; i++) R("#cfe8ff", (i * 41) % 180, (i * 67 + Date.now() / 8) % 220, 1, 5);
+  }
+  sky(); bubble(); joke();
+  $("stats").textContent = `💰 ${s.coins} монет. Крупных ягод: ${s.big}. Рекорд: ${s.best} г. ${water ? "💧 В ведре есть вода." : "Ведро пустое."}`;
+}
+function say(t) { $("msg").textContent = t; }
+
+// Фермер идёт к цели, потом выполняет работу
+function walk(x, y, doing, work) {
+  busy = true; if (work) say("Иду…");
+  const x0 = fx, y0 = fy, t0 = performance.now(), time = Math.max(250, Math.hypot(x - x0, y - y0) * 12);
+  (function step(now) {
+    const k = Math.min(1, Math.max(0, now - t0) / time);
+    fx = x0 + (x - x0) * k; fy = y0 + (y - y0) * k - (k < 1 ? Math.abs(Math.sin(now / 80)) * 2 : 0);
+    render();
+    if (k < 1) return requestAnimationFrame(step);
+    if (!work) { busy = false; return render(); }
+    say(doing);
+    setTimeout(() => { say(work()); busy = false; save(); render(); }, 700);
+  })(t0);
+}
+
+let crop = "berry";
+const SIZE = 8;
+const stock = () => Array.isArray(s.store) ? s.store : (s.store = []);
+const PRICE = { small: 5, big: 10, radish: 30 };
+// редкие семена, их можно только натрясти с деревьев
+const EXTRA = {
+  radish: { icon: "🔴", name: "редис", cost: 20, price: 30, color: "#d6246e", w: [15, 50] },
+  sunflower: { icon: "🌻", name: "подсолнух", cost: 50, price: 80, color: "#ffd43b", w: [100, 500] },
+  pumpkin: { icon: "🎃", name: "тыква", cost: 70, price: 100, color: "#f08c00", w: [3000, 10000] },
+  melon: { icon: "🍉", name: "арбуз", cost: 100, price: 150, color: "#14532d", w: [3000, 10000] },
+};
+const known = () => s.known || (s.known = {});
+function record(sort, w) { if (!s.record || w > s.record.w) s.record = { sort, w }; send(); }
+const seeds = () => s.seeds || (s.seeds = {});
+for (const k in EXTRA) PRICE[k] = EXTRA[k].price;
+const JOKES = ["Дерево спрашивает: мы теперь друзья?", "Белка подала жалобу на шум.", "Ещё немного, и выпадет сам фермер.", "Руки трясутся сами. Это уже талант.", "Дерево ушло в отпуск. Морально."];
+function shake() {
+  if (!s.shake || s.shake.d !== day()) s.shake = { d: day(), n: 0 };
+  if (s.shake.n >= 50) { fx += fx < 90 ? 28 : -28; fy = 92; talk("Всё! Отойди!"); }
+  if (s.shake.n >= 50) return "На сегодня хватит: 50 из 50. Дереву тоже нужен отдых.";
+  const n = ++s.shake.n;
+  let msg = `🌳 Трясу дерево: ${n} из 50.`;
+  const missing = Object.keys(EXTRA).filter(k => !known()[k]);
+  if (missing.length && Math.random() < 0.001 && (missing[0] !== "radish" || Math.random() < .5)) {
+    const k = missing[Math.floor(Math.random() * missing.length)];
+    seeds()[k] = 1; known()[k] = true;
+    msg += `\n🎁 Выпали семена: ${EXTRA[k].icon}! Выбери их кнопкой «Сажаю».`;
+  }
+  if (n % 10 === 0) {
+    talk(JOKES[n / 10 - 1]);
+  } else if (Math.random() < .25) talk(["Ой, щекотно!", "Эй, полегче!", "Я не копилка!", "Листья не казённые!"][n % 4]);
+  return msg;
+}
+
+function harvest(i) {
+  const b = s.beds[i], st = stock();
+  if (st.length >= SIZE) return "Склад полон. Сначала продай урожай.";
+  s.beds[i] = null;
+  const x = EXTRA[b.crop];
+  if (x) {
+    const g = x.w[0] + Math.floor(Math.random() * (x.w[1] - x.w[0] + 1));
+    st.push({ k: b.crop, w: g }); showCells(); record(x.name, g);
+    if (b.crop === "radish" && s.beds.length === 2 && Math.random() < .25) { s.beds.push(null); return `${x.icon} ${g} г на складе.\n🎉 Открыта третья грядка!`; }
+    return `${x.icon} ${g} г. Уже на складе.`;
+  }
+  if (b.crop === "radish") {
+    const g = 100 + Math.floor(Math.random() * 201);
+    st.push({ k: "radish", w: g }); showCells();
+    return `🔴 Редис ${g} г. Уже на складе.`;
+  }
+  const r = Math.random();
+  const [lo, hi] = r < .43 ? [40, 60] : r < .715 ? [25, 39] : [10, 24];
+  const w = lo + Math.floor(Math.random() * (hi - lo + 1));
+  st.push({ k: w >= 40 ? "big" : "small", w }); showCells();
+  s.best = Math.max(s.best, w);
+  if (w >= 40) s.big++;
+  if (w === 60) s.kilo++;
+  record("клубника", w);
+  if (w >= 40 && s.beds.length < 2) { s.beds.push(null); return `🍓 ${w} г. Ягода на складе.\n🎉 Открыта вторая грядка!`; }
+  return `🍓 ${w} г. Ягода на складе.`;
+}
+function showCells() {
+  const st = stock();
+  $("goods").replaceChildren(...Array.from({ length: SIZE }, (_, i) => {
+    const cell = document.createElement("div"), it = st[i];
+    cell.textContent = it ? `${EXTRA[it.k] ? EXTRA[it.k].icon : it.k === "radish" ? "🔴" : "🍓"}\n${it.w} г` : "";
+    if (it) cell.onclick = () => {
+      picked = i; showCells(); $("offer").hidden = false;
+    };
+    if (i === picked) cell.className = "picked";
+    return cell;
+  }));
+}
+function showStore() { picked = -1; $("offer").hidden = true; showCells(); $("store").hidden = false; }
+
+const lockText = i => i === 1 ? "🔒 Ягода от 40 г, посадка редиса или покупка ягоды от 40 г на рынке."
+  : i === 2 ? "🔒 500 монет (нажми на грядку) или собери редис: шанс 25%." : "🔒 Купи на рынке ягоду от 55 г.";
+let dig = false, buyAsk = 0;
+function at(e) {
+  const r = $("scene").getBoundingClientRect();
+  const x = (e.clientX - r.left) * 180 / r.width, y = (e.clientY - r.top) * 220 / r.height;
+  if (x >= 138 && y >= 72 && y <= 114) return "well";
+  return BEDS.findIndex(([bx, by]) => x >= bx && x <= bx + 54 && y >= by && y <= by + 42);
+}
+$("scene").onmousemove = e => { const i = at(e); if (busy) return;
+  const r = $("scene").getBoundingClientRect();
+  const x = (e.clientX - r.left) * 180 / r.width, y = (e.clientY - r.top) * 220 / r.height;
+  if (x >= 16 && x <= 50 && y >= 174 && y <= 208) say("📦 Склад");
+  else if (i >= s.beds.length) say(lockText(i));
+};
+$("scene").onclick = e => {
+  const i = at(e);
+  if (busy) return;
+  const r = $("scene").getBoundingClientRect();
+  const x0 = (e.clientX - r.left) * 180 / r.width, y0 = (e.clientY - r.top) * 220 / r.height;
+  if (inside) { inside = false; say("Фермер вышел из дома."); return render(); }
+  if (i === -1 && x0 >= 46 && x0 <= 118 && y0 >= 8 && y0 <= 64)
+    return walk(82, 66, "Захожу в дом…", () => { inside = true; return "Фермер спрятался. Нажми на ферму, чтобы выйти."; });
+  if ([[4, 6], [150, 4], [122, 20]].some(([tx, ty]) => x0 >= tx && x0 <= tx + 25 && y0 >= ty && y0 <= ty + 32)) {
+    const who = x0 < 40 ? 4 : x0 > 148 ? 150 : 122;
+    const tx = x0 < 40 ? 30 : x0 > 148 ? 160 : 134;
+    const go = () => {
+      shaking = who; shakeEnd = Date.now() + 600;
+      const msg = shake();
+      (function anim() { render(); if (Date.now() < shakeEnd) requestAnimationFrame(anim); })();
+      return msg;
+    };
+    if (Math.hypot(fx - tx, fy - 68) < 2) { say(go()); return save(); }
+    return walk(tx, 68, "Трясу дерево…", go);
+  }
+  if (i === -1 && x0 >= 137 && x0 <= 161 && y0 >= 176 && y0 <= 206) {
+    if (!stage()) return say("Трава ещё не отросла.");
+    if (s.coins < 5) return say("Стрижка стоит 5 монет. Сначала продай урожай.");
+    return walk(128, 204, "Стригу траву…", () => { s.coins -= 5; s.mown = Date.now(); return "Трава подстрижена за 5 монет ✂️"; });
+  }
+  if (i === -1 && x0 >= 16 && x0 <= 50 && y0 >= 174 && y0 <= 208)
+    return walk(52, 206, "Открываю склад…", () => { showStore(); return "Склад открыт."; });
+  if (i === -1) {
+    const x = Math.min(170, Math.max(10, x0)), y = Math.min(216, Math.max(66, y0));
+    return walk(x, y);
+  }
+  if (i === "well") return walk(146, 118, "Набираю воду…", () => { water = true; return "Ведро полное. Нажми на грядку."; });
+  if (i >= s.beds.length) {
+    if (i !== 2 || s.beds.length !== 2 || s.coins < 500) return say(lockText(i));
+    if (Date.now() - buyAsk > 4000) { buyAsk = Date.now(); return say("Купить грядку за 500 монет? Нажми ещё раз."); }
+    s.coins -= 500; s.beds.push(null); save(); render(); return say("🎉 Третья грядка куплена!");
+  }
+  const [x, y] = BEDS[i], b = s.beds[i], px = x + 46, py = y + 46;
+  if (dig) {
+    if (!b) return say("Тут нечего выкапывать.");
+    return walk(px, py, "Копаю…", () => { s.beds[i] = null; dig = false; $("shovel").textContent = "🪏 Лопата"; return "Растение выкопано. Семя не вернулось."; });
+  }
+  if (!b) {
+    const kind = crop;
+    if (kind === "radish" && season() !== 0) return say("Редис сажают только весной.");
+    if (EXTRA[kind] && !seeds()[kind]) return say("Таких семян больше нет.");
+    walk(px, py, "Сажаю…", () => {
+      if (EXTRA[kind]) { seeds()[kind]--; crop = "berry"; label(); }
+      s.beds[i] = { crop: kind, watered: raining() ? Date.now() : null };
+      let msg = raining() ? "Посажено. Дождь сам всё польёт!" : "Посажено. Теперь полей.";
+      if (kind === "radish") {
+        if (s.beds.length < 2) { s.beds.push(null); msg += "\n🎉 Открыта новая грядка!"; }
+      }
+      return msg;
+    });
+  }
+  else if (ripe(b)) walk(px, py, "Собираю…", () => harvest(i));
+  else if (!b.watered) {
+    if (!water) return say("Сначала набери воду: нажми на колодец.");
+    walk(px, py, "Поливаю…", () => { b.watered = Date.now(); water = false; return "Грядка мокрая. Урожай через 5 минут."; });
+  } else say("Растёт, подожди немного.");
+};
+
+function send() {
+  if (!DB || !user) return;
+  fetch(`${DB}/top/${user.id}.json`, { method: "PUT", body: JSON.stringify({ name: user.first_name.slice(0, 32), best: s.best, kilo: s.kilo, sort: s.record ? s.record.sort : "клубника", w: s.record ? s.record.w : s.best }) }).catch(() => {});
+}
+function label() {
+  const x = EXTRA[crop];
+  $("seed").textContent = x ? `Сажаю: ${x.icon} ${x.name} (семян: ${seeds()[crop] || 0})` : "Сажаю: 🍓 клубнику (бесплатно)";
+}
+$("seed").onclick = () => {
+  const list = ["berry", ...Object.keys(EXTRA).filter(k => seeds()[k])];
+  crop = list[(list.indexOf(crop) + 1) % list.length];
+  label();
+};
+$("shovel").onclick = () => {
+  dig = !dig;
+  $("shovel").textContent = dig ? "🪏 Лопата в руках (отмена)" : "🪏 Лопата";
+  if (dig) say("Нажми на грядку, чтобы выкопать растение.");
+};
+$("sell").onclick = () => {
+  const st = stock();
+  const sum = st.reduce((n, it) => n + PRICE[it.k], 0);
+  s.coins += sum; s.store = []; picked = -1; $("offer").hidden = true; showCells();
+  say(sum ? `Продано на ${sum} монет.` : "На складе пусто."); save(); render();
+};
+$("rating").onclick = async () => {
+  const box = $("top");
+  if (!box.hidden) return void (box.hidden = true);
+  let rows = [{ name: "Ты", sort: s.record && s.record.sort, w: s.record && s.record.w, best: s.best }];
+  if (DB) {
+    try {
+      const res = await fetch(`${DB}/top.json`);
+      if (!res.ok) throw 0;
+      rows = Object.values((await res.json()) || {});
+    } catch (e) { return say("Не получилось загрузить рейтинг."); }
+  }
+  const top = rows.map(p => ({ name: p.name, sort: p.sort || "клубника", w: p.w || p.best || 0 })).filter(p => p.sort !== "клубника" || p.w <= 60).sort((a, b) => b.w - a.w)[0];
+  const line = document.createElement("p");
+  line.textContent = top && top.w ? `🏆 ${top.name}, ${top.sort}, ${top.w} г` : "Рекордов пока нет.";
+  const close = document.createElement("button");
+  close.textContent = "✖ Закрыть";
+  close.onclick = () => { box.hidden = true; };
+  box.replaceChildren(line, close);
+  box.hidden = false;
+};
+// ---------- Магазин семян ----------
+function showShop() {
+  const items = Object.entries(EXTRA).map(([k, x]) => {
+    const b = document.createElement("button");
+    b.textContent = `${x.icon} ${x.name}: ${x.cost} монет (есть ${seeds()[k] || 0})`;
+    b.onclick = () => {
+      if (s.coins < x.cost) return say("Не хватает монет.");
+      s.coins -= x.cost; seeds()[k] = (seeds()[k] || 0) + 1; known()[k] = true;
+      say(`Куплены семена: ${x.name}. Выбери их кнопкой «Сажаю».`); save(); showShop(); label(); render();
+    };
+    return b;
+  });
+  const close = document.createElement("button");
+  close.textContent = "✖ Закрыть магазин";
+  close.onclick = () => { $("shop").hidden = true; };
+  $("shop").replaceChildren(...items, close);
+  $("shop").hidden = false;
+}
+$("shopbtn").onclick = () => { if ($("shop").hidden) showShop(); else $("shop").hidden = true; };
+
+// ---------- Рынок ----------
+let picked = -1, trading = false;
+const online = () => DB && user;
+const api = (path, opt) => fetch(`${DB}/${path}.json`, opt).then(r => { if (!r.ok) throw r.status; return r; });
+const NEED = [40, Infinity, 55]; // вес купленной ягоды для грядок 2, 3 и 4
+
+async function collect() {
+  if (!online()) return;
+  const paid = (await (await api(`pay/${user.id}`)).json()) || {};
+  for (const [id, sum] of Object.entries(paid)) {
+    await api(`pay/${user.id}/${id}`, { method: "DELETE" });
+    s.coins += sum; save(); say(`💰 Твою ягоду купили: +${sum} монет.`);
+  }
+}
+// Забрать лот так, чтобы его не получили два игрока сразу
+async function take(id) {
+  const res = await api(`market/${id}`, { headers: { "X-Firebase-ETag": "true" } });
+  const lot = await res.json();
+  if (!lot) throw 0;
+  await api(`market/${id}`, { method: "DELETE", headers: { "if-match": res.headers.get("ETag") } });
+  return lot;
+}
+async function buy(id, seen) {
+  const mine = seen.seller === user.id;
+  if (stock().length >= SIZE) return say("Склад полон.");
+  if (!mine && s.coins < seen.price) return say("Не хватает монет.");
+  const lot = await take(id);
+  const k = lot.k || (lot.w >= 40 ? "big" : "small");
+  stock().push({ k, w: lot.w });
+  let msg = `Товар ${lot.w} г вернулся на склад.`;
+  if (!mine) {
+    s.coins -= lot.price;
+    msg = `Куплено: ${lot.w} г. Уже на складе.`;
+    const need = k === "big" || k === "small" ? NEED[s.beds.length - 1] : 0;
+    if (need && lot.w >= need) { s.beds.push(null); msg += "\n🎉 Открыта новая грядка!"; }
+  }
+  save();
+  if (!mine) await api(`pay/${lot.seller}/${id}`, { method: "PUT", body: JSON.stringify(lot.price) });
+  say(msg); showCells(); render();
+}
+// Пока идёт одна сделка, другая не начинается
+async function deal(action) {
+  if (trading) return;
+  trading = true;
+  try { await action(); await showMarket(); }
+  catch (e) { say("Не получилось. Возможно, ягоду уже купили или нет связи."); }
+  trading = false;
+}
+async function showMarket() {
+  const box = $("market");
+  await collect();
+  const lots = Object.entries((await (await api("market")).json()) || {});
+  const title = document.createElement("p");
+  title.textContent = lots.length ? `Рынок. У тебя ${s.coins} монет.` : "На рынке пока пусто. Выставь ягоду со склада.";
+  box.replaceChildren(title, ...lots.map(([id, lot]) => {
+    const b = document.createElement("button");
+    b.textContent = `${EXTRA[lot.k] ? EXTRA[lot.k].icon : "🍓"} ${lot.w} г, ${lot.price} монет, ${lot.seller === user.id ? "твоя (снять)" : lot.name}`;
+    b.onclick = () => deal(() => buy(id, lot));
+    return b;
+  }));
+  box.hidden = false;
+}
+$("bazaar").onclick = () => {
+  if (!$("market").hidden) return void ($("market").hidden = true);
+  if (!online()) return say("Рынок работает только в Telegram с подключённой базой.");
+  showMarket().catch(() => say("Рынок не загрузился. Проверь правила базы."));
+};
+$("close").onclick = () => { $("store").hidden = true; picked = -1; };
+$("list").onclick = () => deal(async () => {
+  const it = stock()[picked], price = Math.floor(Number($("price").value));
+  if (!online()) return say("Рынок работает только в Telegram с подключённой базой.");
+  if (!it || !(price >= 1 && price <= 999)) return say("Выбери товар и укажи цену от 1 до 999.");
+  await api("market", { method: "POST", body: JSON.stringify({ seller: user.id, name: user.first_name.slice(0, 32), k: it.k, w: it.w, price }) });
+  stock().splice(picked, 1); picked = -1; $("offer").hidden = true; save(); showCells();
+  say("Товар выставлен на рынок.");
+});
+
+function begin(text) {
+  try { if (text) s = JSON.parse(text); } catch (e) {}
+  if (!s.mown) { s.mown = Date.now(); save(); }
+  if (s.best > 60) { s.best = 0; s.kilo = 0; if (s.record && s.record.sort === "клубника") delete s.record; }
+  render(); send(); collect().catch(() => {});
+  setInterval(() => { if (!busy) render(); }, 200);
+  say("Нажми на грядку, чтобы посадить клубнику.");
+}
+if (tg) { tg.ready(); tg.expand(); }
+let local = null;
+try { local = localStorage.getItem("farm2"); } catch (e) {}
+if (cloud) cloud.getItem("farm2", (err, value) => begin(value || local));
+else begin(local);
+</script>
+</body>
+</html>
