@@ -22,7 +22,9 @@ button:disabled{opacity:.55}
 @media (prefers-reduced-motion:reduce){*,*::after{animation:none!important}}
 #top,#shop,#inv{margin:0 16px 12px;padding:12px;background:#fff3cf;border-radius:14px;text-align:center;font-weight:700;line-height:1.5}
 #top button,#shop button,#inv button{margin:4px}
-.witem{background:#e9c98f;border:2px solid #a8662a;border-radius:10px;padding:8px;margin:6px 0}
+.witem{background:#e9c98f;border:2px solid #a8662a;border-radius:10px;padding:8px;margin:6px 0;transition:box-shadow .2s}
+.witem.glow-blue{border-color:#2596e8;box-shadow:0 0 12px #2596e8cc,inset 0 0 6px #74b9ff66}
+.witem.glow-red{border-color:#e8364b;box-shadow:0 0 14px #ff3b30e6,inset 0 0 8px #ff767588}
 #store{margin:0 16px;padding:12px;background:#fff3cf;border-radius:14px;text-align:center;white-space:pre-line;line-height:1.8}
 #goods{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin-bottom:10px}
 #goods div{height:58px;border:3px solid #a8662a;border-radius:10px;background:#e9c98f;font-size:13px;font-weight:700;line-height:1.4;display:flex;align-items:center;justify-content:center}
@@ -128,12 +130,60 @@ let lane = 1;
 const LANE_X = [42, 90, 138];
 
 const WEAPON_POOL = {
-  D: [{ name: "Медный клинок", base: 3, color: "#cd7f32" }, { name: "Фермерский тесак", base: 4, color: "#dcdde1" }],
-  C: [{ name: "Стальной меч", base: 6, color: "#74b9ff" }, { name: "Клинок ветра", base: 8, color: "#55efc4" }],
-  B: [{ name: "Багровый эсток", base: 12, color: "#ff7675" }, { name: "Морозная сабля", base: 15, color: "#00cec9" }],
-  A: [{ name: "Пылающий палаш", base: 22, color: "#fdcb6e" }, { name: "Теневая катана", base: 26, color: "#a29bfe" }],
-  S: [{ name: "Драконобой", base: 40, color: "#ffeaa7" }]
+  D: [
+    { name: "Медный клинок", base: 3, color: "#cd7f32", desc: "Лёгкий медный меч с гряд — быстро режет слизней, но быстро тупится." },
+    { name: "Фермерский тесак", base: 4, color: "#dcdde1", desc: "Тяжёлый хозяйственный тесак с надёжным балансом для ближнего боя." },
+    { name: "Ржавый кортик", base: 3, color: "#a06a3a", desc: "Короткое лезвие из старого погреба; зазубрины цепляют броню." },
+    { name: "Костяной нож", base: 5, color: "#f5f6fa", desc: "Заточенный обломок кости с резким уколом и повышенным базовым ударом." },
+    { name: "Садовая коса", base: 4, color: "#8ad24e", desc: "Изогнутое полотно для широких замахов по низким целям." },
+    { name: "Кинжал крота", base: 5, color: "#8d8a72", desc: "Узкий штурмовой клинок, выкованный для тесных туннелей." }
+  ],
+  C: [
+    { name: "Стальной меч", base: 6, color: "#74b9ff", desc: "Ровный кованый клинок, уверенно пробивающий закалённую кожу." },
+    { name: "Клинок ветра", base: 8, color: "#55efc4", desc: "Тонкая сталь с лёгким ходом — хороша против быстрых волн." },
+    { name: "Секира лесоруба", base: 9, color: "#e17055", desc: "Массивный топор с сильным рубящим импульсом." },
+    { name: "Пика стража", base: 7, color: "#dfe6e9", desc: "Длинное остриё, держащее дистанцию от огненных ударов." },
+    { name: "Клык бури", base: 8, color: "#0984e3", desc: "Клинок с желобком, рассекающий плотный воздух." },
+    { name: "Кованый фламберг", base: 9, color: "#636e72", desc: "Волнистое лезвие, оставляющее глубокие рассечения." }
+  ],
+  B: [
+    { name: "Багровый эсток", base: 12, color: "#ff7675", desc: "Гранёный клинок для точных пробоев в тяжёлой броне." },
+    { name: "Морозная сабля", base: 15, color: "#00cec9", desc: "Холодная дуга, остужающая жар големов." },
+    { name: "Глефа пепла", base: 14, color: "#d63031", desc: "Древковое лезвие с тёмной закалкой." },
+    { name: "Клеймор сумерек", base: 16, color: "#6c5ce7", desc: "Двуручный меч с тяжёлым свинцовым навершием." },
+    { name: "Серп жнеца", base: 14, color: "#a29bfe", desc: "Загнутое лезвие, созданное для рассечения теней." },
+    { name: "Резак бездны", base: 17, color: "#2d3436", desc: "Тёмный клинок с острой кромкой, не боящийся сколов." }
+  ],
+  A: [
+    { name: "Пылающий палаш", base: 22, color: "#fdcb6e", desc: "Клинковый жар, плавящий каменные панцири." },
+    { name: "Теневая катана", base: 26, color: "#a29bfe", desc: "Сверхтонкая закалка для молниеносных серий." },
+    { name: "Молот титана", base: 28, color: "#b2bec3", desc: "Сокрушительный вес, сотрясающий арену." },
+    { name: "Копьё рассвета", base: 24, color: "#ffeaa7", desc: "Сияющее древко, пронзающее тёмные покровы." },
+    { name: "Клинок затмения", base: 27, color: "#6c5ce7", desc: "Редкая сталь, впитавшая энергию подземелья." },
+    { name: "Алебарда бури", base: 29, color: "#00b894", desc: "Универсальное оружие высшей кузнечной школы." }
+  ],
+  S: [
+    { name: "Драконобой", base: 40, color: "#ffeaa7", desc: "Легендарный клинок, способный сломить чешую древних существ." },
+    { name: "Корона небес", base: 44, color: "#74b9ff", desc: "Реликвия с безупречным балансом и колоссальным уроном." },
+    { name: "Пожиратель недр", base: 46, color: "#ff7675", desc: "Оружие абсолютной мощи из глубин." }
+  ]
 };
+
+const SHARPEN_CHANCE = {
+  0: 0.80,
+  1: 0.80,
+  2: 0.70,
+  3: 0.60,
+  4: 0.50,
+  5: 0.40,
+  6: 0.30,
+  7: 0.30,
+  8: 0.20,
+  9: 0.10
+};
+const MAX_PLUS = 10;
+const sharpenChance = plus => SHARPEN_CHANCE[plus] ?? 0.10;
+const weaponGlowClass = plus => (plus || 0) >= 10 ? "glow-red" : (plus || 0) >= 7 ? "glow-blue" : "";
 
 const rpg = () => {
   if (!s.rpg) {
@@ -390,7 +440,7 @@ function rollBossLoot(bossLvl) {
       const tpl = pool[Math.floor(Math.random() * pool.length)];
       h.weapons.push({
         id: Date.now() + Math.floor(Math.random() * 999),
-        name: tpl.name, rank: "D", base: tpl.base, plus: 0, color: tpl.color
+        name: tpl.name, rank: "D", base: tpl.base, plus: 0, color: tpl.color, desc: tpl.desc || ""
       });
       loot.push(`⚔️ Выпало оружие [D]: ${tpl.name} (${tpl.base} урона)!`);
     }
@@ -472,12 +522,31 @@ function showInv() {
   title.textContent = `🎒 Инвентарь | 📜 Свитки: D:${sr.D || 0} C:${sr.C || 0} B:${sr.B || 0} A:${sr.A || 0} S:${sr.S || 0}`;
   const cards = h.weapons.map(w => {
     const d = document.createElement("div");
-    d.className = "witem";
+    const plus = w.plus || 0;
+    const glow = weaponGlowClass(plus);
+    d.className = `witem ${glow}`.trim();
     const isEq = h.equipped === w.id;
     const starter = isStarterWeapon(w);
     const rankScrolls = sr[w.rank] || 0;
+    const chancePct = Math.round(sharpenChance(plus) * 100);
+    const auraLabel = plus >= 10 ? " 🔴 МАКС (+10)" : plus >= 7 ? " 🔵 Сияние" : "";
+
     const info = document.createElement("div");
-    info.textContent = `${isEq ? "✅ " : ""}[${w.rank}] ${w.name} +${w.plus || 0} (урон: ${w.base + (w.plus || 0)})`;
+    info.textContent = `${isEq ? "✅ " : ""}[${w.rank}] ${w.name} +${plus} (урон: ${w.base + plus})${auraLabel}`;
+
+    const desc = document.createElement("div");
+    desc.style.fontSize = "12px";
+    desc.style.opacity = "0.88";
+    desc.style.margin = "4px 0";
+    const poolMatch = (WEAPON_POOL[w.rank] || []).find(x => x.name === w.name);
+    desc.textContent = w.desc || (poolMatch && poolMatch.desc) || (starter ? "Базовый меч фермера." : "Кованое оружие.");
+
+    const bInspect = document.createElement("button");
+    bInspect.textContent = "🔍 Осмотреть";
+    bInspect.onclick = () => {
+      const nextCh = plus >= MAX_PLUS ? "максимум" : `${Math.round(sharpenChance(plus) * 100)}%`;
+      say(`🔍 ${w.name} [${w.rank}] +${plus}\nУрон: ${w.base + plus} (база ${w.base} + ${plus})\nШанс след. заточки: ${nextCh}\n${desc.textContent}`);
+    };
 
     const bEq = document.createElement("button");
     bEq.textContent = isEq ? "Надето" : "Надеть";
@@ -485,14 +554,29 @@ function showInv() {
     bEq.onclick = () => { h.equipped = w.id; save(); showInv(); render(); };
 
     const bUp = document.createElement("button");
-    bUp.textContent = starter ? "🔒 Не точится" : `📜 Заточить [${w.rank}] (${rankScrolls})`;
-    bUp.disabled = starter || rankScrolls <= 0;
+    if (starter) {
+      bUp.textContent = "🔒 Не точится";
+      bUp.disabled = true;
+    } else if (plus >= MAX_PLUS) {
+      bUp.textContent = "🔴 Макс +10";
+      bUp.disabled = true;
+    } else {
+      bUp.textContent = `📜 Заточить +${plus + 1} (${chancePct}%, свитков: ${rankScrolls})`;
+      bUp.disabled = rankScrolls <= 0;
+    }
     bUp.onclick = () => {
-      if (starter || rankScrolls <= 0) return;
+      if (starter || plus >= MAX_PLUS || rankScrolls <= 0) return;
       h.scrollsByRank[w.rank]--;
-      w.plus = (w.plus || 0) + 1;
-      save(); send(); showInv(); render();
-      say(`✨ ${w.name} заточен до +${w.plus} (урон: ${w.base + w.plus})!`);
+      const ch = sharpenChance(plus);
+      if (Math.random() < ch) {
+        w.plus = plus + 1;
+        save(); send(); showInv(); render();
+        const fxMsg = w.plus >= 10 ? " 🔴 КРАСНОЕ СИЯНИЕ!" : w.plus >= 7 ? " 🔵 СИНЕЕ СИЯНИЕ!" : "";
+        say(`✨ Успех (${chancePct}%)! ${w.name} заточен до +${w.plus} (урон: ${w.base + w.plus})${fxMsg}`);
+      } else {
+        save(); showInv(); render();
+        say(`💥 Заточка на +${plus + 1} сорвалась (${chancePct}%). Свиток [${w.rank}] потрачен.`);
+      }
     };
 
     const inp = document.createElement("input");
@@ -514,7 +598,7 @@ function showInv() {
       say(`⚔️ ${w.name} выставлен на рынок за ${price} монет.`);
     });
 
-    d.append(info, bEq, bUp, inp, bSell);
+    d.append(info, desc, bInspect, bEq, bUp, inp, bSell);
     return d;
   });
   const close = document.createElement("button");
@@ -588,7 +672,11 @@ function man() {
   R("#333", 152, 146, 2, 2); R("#333", 156, 146, 2, 2); R("#2f6fc0", 149, 151, 12, 13);
   R("#d8432f", 146, 152, 3, 8); R("#d8432f", 161, 152, 3, 8); R("#4a2a10", 149, 164, 4, 5); R("#4a2a10", 157, 164, 4, 5);
   if (loc === "dungeon") {
-    R(eqWeapon().color, 163, 144, 3, 14);
+    const ew = eqWeapon();
+    const ep = ew.plus || 0;
+    if (ep >= 10) { R("#ff3b3088", 160, 141, 9, 20); }
+    else if (ep >= 7) { R("#2596e888", 160, 141, 9, 20); }
+    R(ew.color, 163, 144, 3, 14);
     R("#e1b12c", 161, 156, 7, 2);
   } else if (water) {
     R("#aaa", 164, 156, 9, 9); R("#2596e8", 165, 156, 7, 3);
