@@ -263,8 +263,9 @@ function trySpawnBoss(force = false) {
 }
 
 function bossRotateAt(b, now = Date.now()) {
-  const base = b.spawnedAt || now;
-  return b.rotateAt || (base + BOSS_ROTATE_INTERVAL);
+  if (!b.spawnedAt) b.spawnedAt = now;
+  if (!b.rotateAt) b.rotateAt = b.spawnedAt + BOSS_ROTATE_INTERVAL;
+  return b.rotateAt;
 }
 
 function checkBossRotation() {
@@ -405,11 +406,44 @@ function drawDungeon() {
   if (h.boss) {
     const b = h.boss;
     const bob = Math.sin(Date.now() / 220) * 2;
-    const col = Date.now() < hitFlash ? "#ff4d4d" : (b.lvl > h.lvl + 2 ? "#7f8fa6" : b.color);
-    oval("#0006", b.x, b.y + 18, 20, 6);
-    shape(col, [[b.x - 18, b.y + 14 + bob], [b.x - 20, b.y - 6 + bob], [b.x - 8, b.y - 16 + bob], [b.x + 8, b.y - 16 + bob], [b.x + 20, b.y - 6 + bob], [b.x + 18, b.y + 14 + bob]]);
-    R("#111", b.x - 8, b.y - 4 + bob, 4, 4); R("#111", b.x + 4, b.y - 4 + bob, 4, 4);
-    R("#ffdd59", b.x - 7, b.y - 3 + bob, 2, 2); R("#ffdd59", b.x + 5, b.y - 3 + bob, 2, 2);
+    const flash = Date.now() < hitFlash;
+    const locked = b.lvl > h.lvl + 2;
+    const col = flash ? "#ff4d4d" : (locked ? "#7f8fa6" : b.color);
+    const bx = b.x, by = b.y + bob;
+    oval("#0006", b.x, b.y + 18, 22, 6);
+
+    if (b.lvl <= 3) {
+      // Слизень: каплевидное желе с бликом и глазками
+      shape(col, [[bx - 18, by + 14], [bx - 19, by + 2], [bx - 11, by - 12], [bx, by - 16], [bx + 11, by - 12], [bx + 19, by + 2], [bx + 18, by + 14]]);
+      oval(flash ? "#ff9999" : "#b8f79b", bx - 7, by - 6, 4, 2);
+      R("#111", bx - 7, by + 1, 3, 4); R("#111", bx + 5, by + 1, 3, 4);
+      R("#fff", bx - 7, by + 1, 1, 1); R("#fff", bx + 5, by + 1, 1, 1);
+    } else if (b.lvl <= 6) {
+      // Огненный голем: массивные каменные плечи, трещины лавы и пылающая корона
+      box(locked ? "#596275" : "#4b2c20", bx - 16, by - 10, 32, 24);
+      box(col, bx - 23, by - 8, 9, 18); box(col, bx + 14, by - 8, 9, 18);
+      box(flash ? "#fff" : "#ff9f1a", bx - 5, by - 2, 10, 9);
+      shape(locked ? "#7f8fa6" : "#ff5252", [[bx - 12, by - 10], [bx - 8, by - 20], [bx - 2, by - 12], [bx + 2, by - 22], [bx + 8, by - 12], [bx + 12, by - 20], [bx + 12, by - 10]]);
+      R("#ffdd59", bx - 8, by - 7, 4, 3); R("#ffdd59", bx + 4, by - 7, 4, 3);
+    } else if (b.lvl <= 9) {
+      // Теневой жнец: плащ с капюшоном, светящиеся глаза и изогнутая коса
+      shape(locked ? "#57606f" : "#2d2246", [[bx - 17, by + 15], [bx - 12, by - 12], [bx, by - 20], [bx + 12, by - 12], [bx + 17, by + 15], [bx + 7, by + 11], [bx, by + 16], [bx - 7, by + 11]]);
+      oval(col, bx, by - 8, 8, 6);
+      R("#ff4d6d", bx - 4, by - 9, 3, 2); R("#ff4d6d", bx + 2, by - 9, 3, 2);
+      ctx.strokeStyle = locked ? "#a4b0be" : "#dcdde1"; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.moveTo(bx + 20, by - 22); ctx.lineTo(bx + 20, by + 16); ctx.stroke();
+      shape(flash ? "#fff" : "#c8d6e5", [[bx + 20, by - 22], [bx + 5, by - 20], [bx - 4, by - 11], [bx + 9, by - 15], [bx + 20, by - 16]]);
+    } else {
+      // Древний дракон: крылья, рога, морда и золотая грудь
+      shape(locked ? "#57606f" : "#b37400", [[bx - 14, by - 4], [bx - 30, by - 22], [bx - 24, by + 4], [bx - 12, by + 6]]);
+      shape(locked ? "#57606f" : "#b37400", [[bx + 14, by - 4], [bx + 30, by - 22], [bx + 24, by + 4], [bx + 12, by + 6]]);
+      shape(col, [[bx - 14, by + 14], [bx - 16, by - 8], [bx, by - 20], [bx + 16, by - 8], [bx + 14, by + 14]]);
+      shape("#ffeaa7", [[bx - 11, by - 14], [bx - 16, by - 25], [bx - 5, by - 17]]);
+      shape("#ffeaa7", [[bx + 11, by - 14], [bx + 16, by - 25], [bx + 5, by - 17]]);
+      R("#ff3b30", bx - 7, by - 8, 4, 3); R("#ff3b30", bx + 3, by - 8, 4, 3);
+      R("#fff3cf", bx - 5, by + 3, 10, 6);
+    }
+
     const bw = 56, pct = Math.max(0, b.hp / b.maxHp);
     R("#1a1a1a", b.x - bw / 2 - 1, b.y - 28, bw + 2, 7);
     R("#e8364b", b.x - bw / 2, b.y - 27, Math.round(bw * pct), 5);
@@ -490,8 +524,7 @@ function hitBoss() {
   }
   const nowHit = Date.now();
   h.boss.lastHitAt = nowHit;
-  if (!h.boss.spawnedAt) h.boss.spawnedAt = nowHit;
-  if (!h.boss.rotateAt) h.boss.rotateAt = h.boss.spawnedAt + BOSS_ROTATE_INTERVAL;
+  bossRotateAt(h.boss, nowHit);
   hitFlash = nowHit + 140;
   if (h.boss.hp <= 0) {
     const bLvl = h.boss.lvl;
@@ -580,8 +613,16 @@ function showInv() {
         const fxMsg = w.plus >= 10 ? " 🔴 КРАСНОЕ СИЯНИЕ!" : w.plus >= 7 ? " 🔵 СИНЕЕ СИЯНИЕ!" : "";
         say(`✨ Успех (${chancePct}%)! ${w.name} заточен до +${w.plus} (урон: ${w.base + w.plus})${fxMsg}`);
       } else {
-        save(); showInv(); render();
-        say(`💥 Заточка на +${plus + 1} сорвалась (${chancePct}%). Свиток [${w.rank}] потрачен.`);
+        const idx = h.weapons.findIndex(x => x.id === w.id);
+        if (idx !== -1) h.weapons.splice(idx, 1);
+        if (!h.weapons.length) {
+          h.weapons.push({ id: 1, name: "Стандартный меч", rank: "E", base: 1, plus: 0, color: "#dcdde1" });
+        }
+        if (h.equipped === w.id) {
+          h.equipped = h.weapons[0].id;
+        }
+        save(); send(); showInv(); render();
+        say(`💥 Заточка на +${plus + 1} сорвалась (${chancePct}%)! ${w.name} разрушен, свиток [${w.rank}] потрачен.`);
       }
     };
 
@@ -804,10 +845,21 @@ function record(sort, w) {
 const seeds = () => s.seeds || (s.seeds = {});
 for (const k in EXTRA) PRICE[k] = EXTRA[k].price;
 const JOKES = ["Дерево спрашивает: мы теперь друзья?", "Белка подала жалобу на шум.", "Ещё немного, и выпадет сам фермер.", "Руки трясутся сами. Это уже талант.", "Дерево ушло в отпуск. Морально."];
+const TIRED_TREE = [
+  "Всё! Отойди!",
+  "50/50 — я уже сбился со счёта!",
+  "Хватит, я не груша для битья!",
+  "Позови завтра, ветки затекли.",
+  "Кора трещит, совесть есть?"
+];
 function shake() {
   if (!s.shake || s.shake.d !== day()) s.shake = { d: day(), n: 0 };
-  if (s.shake.n >= 50) { fx += fx < 90 ? 28 : -28; fy = 92; talk("Всё! Отойди!"); }
-  if (s.shake.n >= 50) return "На сегодня хватит: 50 из 50. Дереву тоже нужен отдых.";
+  if (s.shake.n >= 50) {
+    fx += fx < 90 ? 28 : -28; fy = 92;
+    const line = TIRED_TREE[Math.floor(Math.random() * TIRED_TREE.length)];
+    talk(line);
+    return `На сегодня хватит: 50 из 50. Дерево говорит: «${line}»`;
+  }
   const n = ++s.shake.n;
   let msg = `🌳 Трясу дерево: ${n} из 50.`;
   const missing = Object.keys(EXTRA).filter(k => !known()[k]);
