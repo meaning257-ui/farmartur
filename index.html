@@ -120,6 +120,7 @@ function tree(x, y, leaf, light) {
 
 // ---------- RPG: 4 типа боссов, 3ч кулдаун, свитки по рангам, без панели кнопок ----------
 const BOSS_INTERVAL = 3 * 60 * 60 * 1000; // 3 часа после победы или смерти
+const BOSS_ROTATE_INTERVAL = 7 * 60 * 1000; // 7 минут, если босса не трогать
 let loc = "farm";
 let wave = null;       // { lanes: [0,1], warnUntil, endUntil, hit: false }
 let waveTimer = 0;
@@ -187,13 +188,52 @@ function trySpawnBoss(force = false) {
   const h = rpg();
   if (h.boss && !force) return;
   if (!force && Date.now() < (h.nextBossAt || 0)) return;
+  const now = Date.now();
   const lvl = 1 + Math.floor(Math.random() * 10);
   const cfg = bossConfig(lvl);
-  h.boss = { lvl, name: cfg.name, hp: cfg.hp, maxHp: cfg.hp, dmg: cfg.dmg, waves: cfg.waves, interval: cfg.interval, color: cfg.color, x: 90, y: 86 };
+  h.boss = {
+    lvl,
+    name: cfg.name,
+    hp: cfg.hp,
+    maxHp: cfg.hp,
+    dmg: cfg.dmg,
+    waves: cfg.waves,
+    interval: cfg.interval,
+    color: cfg.color,
+    x: 90,
+    y: 86,
+    spawnedAt: now,
+    lastHitAt: 0,
+    rotateAt: now + BOSS_ROTATE_INTERVAL
+  };
   h.dmgAcc = 0;
-  h.nextBossAt = Date.now() + BOSS_INTERVAL;
-  waveTimer = Date.now() + cfg.interval;
+  h.nextBossAt = now + BOSS_INTERVAL;
+  waveTimer = now + cfg.interval;
   save();
+}
+
+function checkBossRotation() {
+  const h = rpg();
+  const b = h.boss;
+  if (!b) return false;
+  const now = Date.now();
+  const rotateAt = b.rotateAt || ((b.lastHitAt || b.spawnedAt || now) + BOSS_ROTATE_INTERVAL);
+  if (now < rotateAt) return false;
+
+  const oldName = b.name;
+  wave = null;
+  trySpawnBoss(true);
+  if (loc === "dungeon") {
+    const nb = rpg().boss;
+    if (nb) {
+      say(
+        nb.lvl > h.lvl + 2
+          ? `🔄 ${oldName} сменился на ${nb.name}, но ты ${h.lvl} ур. Доступны боссы до ${h.lvl + 2} ур.`
+          : `🔄 Босса не трогали 7 минут — появился ${nb.name} (${nb.hp} HP)!`
+      );
+    }
+  }
+  return true;
 }
 
 function enterDungeon() {
@@ -209,6 +249,7 @@ function enterDungeon() {
   $("shop").hidden = true;
   $("top").hidden = true;
   trySpawnBoss(false);
+  checkBossRotation();
   const h = rpg();
   if (h.boss) {
     if (h.boss.lvl > h.lvl + 2) {
@@ -235,6 +276,7 @@ function updateBossWave() {
   if (loc !== "dungeon") return;
   const h = rpg();
   if (!h.boss) { trySpawnBoss(false); return; }
+  if (checkBossRotation()) return;
   if (h.boss.lvl > h.lvl + 2) return;
 
   const now = Date.now();
@@ -317,6 +359,10 @@ function drawDungeon() {
     R("#1a1a1a", b.x - bw / 2 - 1, b.y - 28, bw + 2, 7);
     R("#e8364b", b.x - bw / 2, b.y - 27, Math.round(bw * pct), 5);
     text(`${b.name}: ${b.hp}/${b.maxHp}`, b.x, b.y - 31);
+    const rotLeft = Math.max(0, Math.ceil(((b.rotateAt || ((b.lastHitAt || b.spawnedAt || Date.now()) + BOSS_ROTATE_INTERVAL)) - Date.now()) / 1000));
+    const rMin = Math.floor(rotLeft / 60);
+    const rSec = rotLeft % 60;
+    text(`Смена через ${rMin}:${String(rSec).padStart(2, "0")}`, b.x, 62);
   } else {
     const left = Math.max(0, Math.ceil(((h.nextBossAt || 0) - Date.now()) / 1000));
     const hrs = Math.floor(left / 3600);
@@ -387,7 +433,10 @@ function hitBoss() {
     h.dmgAcc -= dealt;
     h.boss.hp -= dealt;
   }
-  hitFlash = Date.now() + 140;
+  const nowHit = Date.now();
+  h.boss.lastHitAt = nowHit;
+  h.boss.rotateAt = nowHit + BOSS_ROTATE_INTERVAL;
+  hitFlash = nowHit + 140;
   if (h.boss.hp <= 0) {
     const bLvl = h.boss.lvl;
     const rewardCoins = bLvl * 30;
