@@ -32,6 +32,8 @@ button:disabled{opacity:.55}
 #market{margin:0 16px 12px;padding:12px;background:#fff3cf;border-radius:14px;text-align:center}
 #price,.wprice{width:100%;padding:12px;margin-top:8px;font:700 16px Rubik,sans-serif;border:3px solid #a8662a;border-radius:10px}
 #goods div.picked{border-color:#e8364b;background:#fff}
+#ask{text-align:center;padding:12px 16px 0}
+#ask button{min-width:130px;margin:4px}
 </style>
 </head>
 <body>
@@ -39,6 +41,7 @@ button:disabled{opacity:.55}
   <p id="weather"></p>
   <canvas id="scene" width="540" height="660" role="img"></canvas>
   <p id="msg" aria-live="polite">Посади клубнику, полей и подожди 5 минут.</p>
+  <div id="ask" hidden><button id="yes">✅ Войти</button> <button onclick="this.parentNode.hidden = true">✖ Остаться</button></div>
   <div id="store" hidden><div id="goods"></div><button id="sell">Продать всё оптом</button>
     <div id="offer" hidden><input id="price" type="number" min="1" max="999" inputmode="numeric" placeholder="Цена в монетах"><button id="list">Выставить на рынок</button></div>
     <button id="close">✖ Закрыть склад</button></div>
@@ -249,9 +252,9 @@ function trySpawnBoss(force = false) {
   h.boss = {
     lvl,
     name: cfg.name,
-    hp: cfg.hp,
-    maxHp: cfg.hp,
-    dmg: cfg.dmg,
+    hp: Math.round(cfg.hp * 1.15),
+    maxHp: Math.round(cfg.hp * 1.15),
+    dmg: Math.round(cfg.dmg * 1.15),
     waves: cfg.waves,
     interval: cfg.interval,
     color: cfg.color,
@@ -297,6 +300,7 @@ function checkBossRotation() {
   return true;
 }
 
+const ENTRY = 300; // вход оплачивается один раз на босса
 function enterDungeon() {
   loc = "dungeon";
   inside = false;
@@ -357,10 +361,11 @@ function updateBossWave() {
         say(`🔥 Волна задела тебя! -${h.boss.dmg} HP (осталось ${Math.max(0, h.hp)}/${h.maxHp})`);
         save();
         if (h.hp <= 0) {
-          const fee = Math.min(30, s.coins);
+          const fee = Math.min(h.boss.lvl * 15, s.coins); // половина награды за этого босса
           s.coins -= fee;
           h.hp = h.maxHp;
           h.boss = null;
+          h.paid = false;
           h.nextBossAt = Date.now() + BOSS_INTERVAL;
           wave = null;
           save();
@@ -379,7 +384,6 @@ function drawCaveEntrance() {
   R("#140d1a", 151, 192, 22, 9);
   R("#6b3f1d", 146, 186, 2, 7);
   R(Date.now() % 300 < 150 ? "#ff9f1a" : "#ffdd59", 145, 182, 4, 4);
-  text("Вход ⚔️", 162, 170);
 }
 
 function drawShovelProp() {
@@ -408,6 +412,7 @@ function drawDungeon() {
   }
   const fl = Date.now() % 260 < 130 ? "#ff9f1a" : "#ffdd59";
   for (const tx of [22, 158]) { R("#6b3f1d", tx - 1, 28, 3, 10); R(fl, tx - 3, 22, 7, 7); }
+  xpBar(h);
   if (h.boss) {
     const b = h.boss;
     const bob = Math.sin(Date.now() / 220) * 2;
@@ -515,6 +520,14 @@ function rollBossLoot(bossLvl) {
   return loot;
 }
 
+// боссов до следующего уровня: 1, 3, 5, 7...
+const killsNeeded = lvl => 2 * lvl - 1;
+function xpBar(h) {
+  const need = killsNeeded(h.lvl), have = h.lvlKills || 0;
+  R("#111", 39, 5, 102, 10); R("#4a4458", 40, 6, 100, 8);
+  R("#8e6cff", 40, 6, Math.round(100 * have / need), 8);
+  text(`Ур. ${h.lvl}: ${have}/${need} боссов`, 90, 25);
+}
 function hitBoss() {
   const h = rpg();
   if (loc !== "dungeon" || !h.boss) return;
@@ -537,11 +550,11 @@ function hitBoss() {
     const rewardCoins = bLvl * 30;
     s.coins += rewardCoins;
     h.kills = (h.kills || 0) + 1;
-    h.xp = (h.xp || 0) + bLvl * 25;
+    h.lvlKills = (h.lvlKills || 0) + 1;
     const loot = rollBossLoot(bLvl);
     let msg = `🎉 Победа над ${h.boss.name}!\n+${rewardCoins} монет. Следующий босс через 3 часа.`;
-    if (h.xp >= h.lvl * 30) {
-      h.xp -= h.lvl * 30;
+    if (h.lvlKills >= killsNeeded(h.lvl)) {
+      h.lvlKills = 0;
       h.lvl++;
       h.maxHp += 15;
       h.hp = h.maxHp;
@@ -552,8 +565,9 @@ function hitBoss() {
     h.dmgAcc = 0;
     h.nextBossAt = Date.now() + BOSS_INTERVAL;
     wave = null;
+    h.paid = false;
     send();
-    say(msg);
+    leaveDungeon(msg);
   }
   save();
   render();
@@ -933,6 +947,7 @@ $("scene").onmousemove = e => {
   const x = (e.clientX - r.left) * 180 / r.width, y = (e.clientY - r.top) * 220 / r.height;
   if (x >= 146 && y >= 170 && y <= 206) say("⚔️ Вход в подземелье");
   else if (x >= 54 && x <= 74 && y >= 174 && y <= 208) say(dig ? "Поставить лопату" : "🪏 Взять лопату");
+  else if (x >= 146 && y >= 170 && y <= 208) say(rpg().paid ? "⚔️ Подземелье. Вход уже оплачен." : `⚔️ Подземелье. Вход ${ENTRY} монет.`);
   else if (x >= 16 && x <= 50 && y >= 174 && y <= 208) say("📦 Склад");
   else if (i >= s.beds.length) say(lockText(i));
 };
@@ -952,9 +967,20 @@ $("scene").onclick = e => {
   }
 
   const i = at(e);
+  $("ask").hidden = true;
   if (inside) { inside = false; say("Фермер вышел из дома."); return render(); }
   if (x0 >= 146 && y0 >= 170 && y0 <= 208) {
-    return walk(156, 196, "Спускаюсь в подземелье…", () => { enterDungeon(); return rpg().boss ? `⚔️ ${rpg().boss.name} (${rpg().boss.hp} HP)` : "Подземелье открыто."; });
+    const h = rpg();
+    if (!h.paid) {
+      trySpawnBoss(false);
+      if (!h.boss) return say(`Босса ещё нет. Появится через ${Math.ceil((h.nextBossAt - Date.now()) / 60000)} мин.`);
+      if (s.coins < ENTRY) return say(`Вход в подземелье стоит ${ENTRY} монет. У тебя ${s.coins}.`);
+    }
+    const go = () => walk(156, 196, "Спускаюсь в подземелье…", () => { if (!h.paid) { s.coins -= ENTRY; h.paid = true; } enterDungeon(); return rpg().boss ? `⚔️ ${rpg().boss.name} (${rpg().boss.hp} HP)` : "Подземелье открыто."; });
+    say(h.paid ? "Войти в подземелье? Этот вход уже оплачен." : `Войти в подземелье за ${ENTRY} монет?`);
+    $("yes").onclick = () => { $("ask").hidden = true; if (!busy && loc === "farm") go(); };
+    $("ask").hidden = false;
+    return;
   }
   if (i === -1 && x0 >= 54 && x0 <= 74 && y0 >= 174 && y0 <= 208) {
     if (dig) {
