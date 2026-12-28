@@ -88,9 +88,14 @@ function grew(crop, w) {
 const ripe = b => b && b.watered && Date.now() >= b.watered + grow(b);
 
 function save() {
+  s.t = Date.now();
   const text = JSON.stringify(s);
   try { localStorage.setItem("farm2", text); } catch (e) {}
-  if (cloud) cloud.setItem("farm2", text);
+  if (!cloud) return;
+  const parts = text.match(/[\s\S]{1,4000}/g);
+  if (parts.length === 1) return void cloud.setItem("farm2", text);
+  parts.forEach((p, i) => cloud.setItem("farm2_" + i, p));
+  cloud.setItem("farm2", "#" + parts.length);
 }
 const ctx = $("scene").getContext("2d");
 ctx.scale(3, 3);
@@ -503,7 +508,7 @@ function rollBossLoot(bossLvl) {
     loot.push(`⚔️ Выпало оружие [${rank}]: ${tpl.name} (${tpl.base} урона)!`);
   }
   if (Math.random() < 0.45) {
-    const sRank = bossLvl <= 6 ? "C" : bossLvl <= 9 ? "B" : "A";
+    const sRank = bossLvl <= 6 ? "C" : bossLvl <= 9 ? "B" : (Math.random() < 0.30 ? "S" : "A");
     h.scrollsByRank[sRank] = (h.scrollsByRank[sRank] || 0) + 1;
     loot.push(`📜 Свиток заточки [${sRank}] +1`);
   }
@@ -524,6 +529,7 @@ function hitBoss() {
   }
   const nowHit = Date.now();
   h.boss.lastHitAt = nowHit;
+  h.boss.rotateAt = nowHit + BOSS_ROTATE_INTERVAL;
   bossRotateAt(h.boss, nowHit);
   hitFlash = nowHit + 140;
   if (h.boss.hp <= 0) {
@@ -638,7 +644,7 @@ function showInv() {
       const price = Math.floor(Number(inp.value));
       if (!online()) return say("Рынок работает только в Telegram с подключённой базой.");
       if (!(price >= 1 && price <= 9999)) return say("Укажи цену от 1 до 9999.");
-      await api("market", { method: "POST", body: JSON.stringify({ seller: user.id, name: user.first_name.slice(0, 32), type: "weapon", weapon: w, price }) });
+      await api("market", { method: "POST", body: JSON.stringify({ seller: user.id, name: user.first_name.slice(0, 32), type: "weapon", weapon: w, w: w.base + (w.plus || 0), price }) });
       h.weapons = h.weapons.filter(x => x.id !== w.id);
       if (h.equipped === w.id) h.equipped = h.weapons[0].id;
       save(); showInv(); render();
@@ -1256,8 +1262,19 @@ function begin(text) {
 if (tg) { tg.ready(); tg.expand(); }
 let local = null;
 try { local = localStorage.getItem("farm2"); } catch (e) {}
-if (cloud) cloud.getItem("farm2", (err, value) => begin(value || local));
-else begin(local);
+// Берём более свежее из двух сохранений: в телефоне и в облаке
+function newest(cloudText) {
+  const read = t => { try { return t ? JSON.parse(t) : null; } catch (e) { return null; } };
+  const c = read(cloudText), l = read(local);
+  if (c && l) return (l.t || 0) > (c.t || 0) ? local : cloudText;
+  return c ? cloudText : local;
+}
+if (!cloud) begin(local);
+else cloud.getItem("farm2", (err, value) => {
+  if (!value || value[0] !== "#") return begin(newest(value));
+  const keys = Array.from({ length: Number(value.slice(1)) }, (_, i) => "farm2_" + i);
+  cloud.getItems(keys, (e, parts) => begin(newest(e ? null : keys.map(k => parts[k]).join(""))));
+});
 </script>
 </body>
 </html>
