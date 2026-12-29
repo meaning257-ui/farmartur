@@ -391,10 +391,10 @@ function drawCaveEntrance() {
 
 function drawShovelProp() {
   if (dig) return; // когда лопата в руках, на земле она исчезает
-  const sx = 62, sy = 190;
-  R("#8c5226", sx, sy - 10, 3, 18);
-  R("#6b3f1d", sx - 2, sy - 12, 7, 3);
-  shape("#95a5a6", [[sx - 3, sy + 7], [sx + 6, sy + 7], [sx + 5, sy + 15], [sx + 1, sy + 17], [sx - 2, sy + 15]]);
+  const sx = 62, sy = 194;
+  R("#8c5226", sx, sy - 6, 2, 11);
+  R("#6b3f1d", sx - 2, sy - 8, 6, 2);
+  shape("#95a5a6", [[sx - 2, sy + 5], [sx + 4, sy + 5], [sx + 3, sy + 10], [sx + 1, sy + 12], [sx - 1, sy + 10]]);
 }
 
 function drawDungeon() {
@@ -974,7 +974,13 @@ const mood = () => (s.friend || 0) >= 60 ? 2 : (s.friend || 0) >= 20 ? 1 : 0;
 const gifts = () => s.gifts || (s.gifts = {});
 function rollOffer() {
   const keys = Object.keys(GIFTS);
-  if (!s.smithOffer || !s.smithOffer.item) s.smithOffer = { item: Math.random() < .2 ? keys[Math.floor(Math.random() * keys.length)] : "" };
+  const d = day();
+  if (!s.smithOffer) s.smithOffer = { item: "", day: d };
+  if (s.smithOffer.day === d) return;
+  s.smithOffer.day = d;
+  if (!s.smithOffer.item && Math.random() < 0.1) {
+    s.smithOffer.item = keys[Math.floor(Math.random() * keys.length)];
+  }
   save();
 }
 function smith() {
@@ -1294,7 +1300,8 @@ $("scene").onclick = e => {
       if (s.coins < ENTRY) return say(`Вход в подземелье стоит ${ENTRY} монет. У тебя ${s.coins}.`);
     }
     const go = () => walk(156, 196, "Спускаюсь в подземелье…", () => { if (!h.paid) { s.coins -= ENTRY; h.paid = true; } enterDungeon(); return rpg().boss ? `⚔️ ${rpg().boss.name} (${rpg().boss.hp} HP)` : "Подземелье открыто."; });
-    say(h.paid ? "Войти в подземелье? Этот вход уже оплачен." : `Войти в подземелье за ${ENTRY} монет?`);
+    if (h.paid) return go();
+    say(`Войти в подземелье за ${ENTRY} монет?`);
     $("yes").onclick = () => { $("ask").hidden = true; if (!busy && loc === "farm") go(); };
     $("ask").hidden = false;
     return;
