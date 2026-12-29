@@ -34,6 +34,8 @@ button:disabled{opacity:.55}
 #goods div.picked{border-color:#e8364b;background:#fff}
 #ask{text-align:center;padding:12px 16px 0}
 #ask button{min-width:130px;margin:4px}
+#talk{margin:0 16px 12px;padding:12px;background:#fff3cf;border-radius:14px;text-align:center;font-weight:700}
+#talk button{margin:4px}
 </style>
 </head>
 <body>
@@ -48,12 +50,13 @@ button:disabled{opacity:.55}
   <div id="inv" hidden></div>
   <div id="market" hidden></div>
   <div id="shop" hidden></div>
+  <div id="talk" hidden></div>
   <nav id="farmnav">
     <button id="seed">Сажаю: 🍓 клубнику (бесплатно)</button>
     <button id="invBtn">🎒 Инвентарь и заточка</button>
-    <button id="shopbtn">🌱 Магазин семян</button>
-    <button id="bazaar">🏪 Рынок</button>
-    <button id="rating">🏆 Рейтинг</button>
+    <button id="shopbtn" hidden>🌱 Магазин семян</button>
+    <button id="bazaar" hidden>🏪 Рынок</button>
+    <button id="rating" hidden>🏆 Рейтинг</button>
   </nav>
   <div id="top" hidden></div>
   <p id="stats"></p>
@@ -574,6 +577,93 @@ function hitBoss() {
 }
 
 // ---------- Инвентарь и заточка свитками по рангам ----------
+// ---------- Скины оружия: [форма, гарда, рукоять, украшение] ----------
+const SKINS = {
+  "Стандартный меч": ["sword","#8d8d95","#6b3f1d",""], "Медный клинок": ["leaf","#8c5226","#3f2a14","rivets"],
+  "Фермерский тесак": ["cleaver","#6b3f1d","#a8662a","rivets"], "Ржавый кортик": ["knife","#5f371b","#2b1a0e","notch"],
+  "Костяной нож": ["fang","#d8c9a0","#8c5226","rivets"], "Садовая коса": ["scythe","#6b3f1d","#a8662a",""],
+  "Кинжал крота": ["knife","#55524a","#3a2a1a","gem"], "Стальной меч": ["sword","#c9ced6","#1f4e79","gem"],
+  "Клинок ветра": ["katana","#00b894","#0b5d4a","lines"], "Секира лесоруба": ["axe","#6b3f1d","#8c5226","rivets"],
+  "Пика стража": ["spear","#b2bec3","#2d3436","ribbon"], "Клык бури": ["fang","#0652a0","#1e272e","lines"],
+  "Кованый фламберг": ["flame","#2d3436","#57606f","rivets"], "Багровый эсток": ["rapier","#f2c14e","#5a0f14","gem"],
+  "Морозная сабля": ["saber","#dff9fb","#0a6f73","stars"], "Глефа пепла": ["glaive","#2d3436","#1b1b1b","runes"],
+  "Клеймор сумерек": ["great","#a29bfe","#2d1b69","gem"], "Серп жнеца": ["sickle","#2d2246","#4b3a70","runes"],
+  "Резак бездны": ["cleaver","#6c5ce7","#0b0b12","runes"], "Пылающий палаш": ["great","#e17055","#4b1d0f","runes"],
+  "Теневая катана": ["katana","#2d2246","#111111","stars"], "Молот титана": ["hammer","#f2c14e","#3d3d46","runes"],
+  "Копьё рассвета": ["spear","#f2c14e","#8c5226","stars"], "Клинок затмения": ["saber","#111111","#3c2a70","stars"],
+  "Алебарда бури": ["halberd","#f2c14e","#0b5d4a","lines"], "Драконобой": ["flame","#c0392b","#3b0d0d","dragon"],
+  "Корона небес": ["great","#ffd83d","#1f4e79","crown"], "Пожиратель недр": ["axe","#1b1b1b","#5a0f14","dragon"],
+};
+// Оружие рисуется остриём вверх в поле 100 × 200
+function drawWeapon(c, w) {
+  const [type, guard, grip, deco] = SKINS[w.name] || SKINS["Стандартный меч"];
+  const poly = (color, pts) => {
+    c.beginPath(); pts.forEach(([x, y], i) => i ? c.lineTo(x, y) : c.moveTo(x, y)); c.closePath();
+    c.fillStyle = color; c.fill(); c.strokeStyle = "#1a1008"; c.lineWidth = 3; c.lineJoin = "round"; c.stroke();
+  };
+  const dot = (color, x, y, r) => { c.beginPath(); c.arc(x, y, r, 0, 7); c.fillStyle = color; c.fill(); };
+  const g = c.createLinearGradient(30, 0, 70, 0); g.addColorStop(0, "#fff"); g.addColorStop(.5, w.color); g.addColorStop(1, w.color);
+  const pole = ["spear", "glaive", "halberd", "hammer", "axe", "scythe"].includes(type);
+  poly(grip, pole ? [[46, 40], [54, 40], [54, 192], [46, 192]] : [[44, 142], [56, 142], [56, 184], [44, 184]]);
+  for (let y = 152; y < 184; y += 9) poly(guard, [[44, y], [56, y - 4], [56, y - 2], [44, y + 2]]);
+  const blades = {
+    sword: [[50, 8], [61, 28], [59, 140], [41, 140], [39, 28]],
+    leaf: [[50, 12], [62, 45], [55, 85], [64, 115], [56, 140], [44, 140], [36, 115], [45, 85], [38, 45]],
+    great: [[50, 4], [68, 30], [63, 140], [37, 140], [32, 30]],
+    rapier: [[50, 3], [55, 30], [54, 140], [46, 140], [45, 30]],
+    knife: [[50, 62], [63, 90], [58, 140], [42, 140], [42, 90]],
+    fang: [[70, 40], [66, 90], [58, 140], [42, 140], [44, 100], [56, 70]],
+    cleaver: [[38, 40], [74, 48], [72, 130], [56, 140], [42, 140], [38, 110]],
+    katana: [[72, 6], [66, 50], [57, 100], [54, 142], [44, 142], [47, 95], [56, 45]],
+    saber: [[78, 14], [74, 60], [62, 105], [56, 140], [42, 140], [50, 90], [62, 45]],
+    flame: [[50, 6], [62, 28], [54, 48], [64, 68], [54, 88], [64, 108], [57, 140], [43, 140], [36, 108], [46, 88], [36, 68], [46, 48], [38, 28]],
+    sickle: [[44, 140], [56, 140], [80, 105], [84, 65], [66, 32], [32, 32], [16, 52], [44, 46], [64, 58], [68, 88], [56, 115], [44, 122]],
+    scythe: [[54, 42], [46, 62], [28, 58], [6, 92], [14, 46], [34, 30], [54, 30]],
+    spear: [[50, 2], [66, 34], [55, 54], [45, 54], [34, 34]],
+    glaive: [[46, 70], [32, 46], [44, 14], [68, 2], [62, 34], [58, 70]],
+    axe: [[54, 36], [84, 22], [94, 56], [84, 90], [54, 74], [46, 74], [28, 64], [28, 46], [46, 38]],
+    halberd: [[50, 2], [57, 30], [82, 28], [88, 58], [78, 80], [56, 66], [44, 66], [18, 52], [44, 42], [43, 30]],
+    hammer: [[14, 24], [86, 24], [92, 34], [92, 70], [86, 80], [14, 80], [8, 70], [8, 34]],
+  };
+  poly(g, blades[type]);
+  if (!pole) {
+    poly(guard, type === "great" || deco === "dragon" ? [[16, 130], [38, 138], [62, 138], [84, 130], [78, 150], [22, 150]] : [[28, 137], [72, 137], [72, 147], [28, 147]]);
+    dot(guard, 50, 188, 7);
+  }
+  const top = pole ? 52 : 118;
+  if (deco === "rivets") for (const y of [top - 12, top, top + 12]) dot("#f2c14e", 50, y, 3);
+  if (deco === "notch") for (const y of [95, 110, 124]) poly("#7a3b16", [[58, y], [50, y + 4], [58, y + 8]]);
+  if (deco === "gem") { dot("#1a1008", 50, pole ? 52 : 142, 8); dot("#ff4d6d", 50, pole ? 52 : 142, 6); }
+  if (deco === "lines") for (const y of [-14, 0, 14]) poly("#fff", [[44, top + y], [58, top + y - 10], [58, top + y - 7], [44, top + y + 3]]);
+  if (deco === "runes") for (let y = top - 36; y <= top + 12; y += 16) poly("#ffdd59", [[50, y - 6], [54, y], [50, y + 6], [46, y]]);
+  if (deco === "stars") for (const [x, y] of [[50, top - 30], [47, top - 8], [53, top + 12]]) { dot("#fff", x, y, 2.5); c.fillStyle = "#fff"; c.fillRect(x - 6, y - .7, 12, 1.4); c.fillRect(x - .7, y - 6, 1.4, 12); }
+  if (deco === "dragon") { const d = pole ? -46 : 0; poly("#ffeaa7", [[24 + (pole ? 14 : 0), 132 + d], [8, 108 + d], [46 - (pole ? 0 : 14), 122 + d]]); poly("#ffeaa7", [[76 - (pole ? 14 : 0), 132 + d], [92, 108 + d], [54 + (pole ? 0 : 14), 122 + d]]); dot("#ff3b30", 50, pole ? 55 : 143, 8); dot("#ffdd59", 50, pole ? 55 : 143, 3); }
+  if (deco === "crown") { poly("#ffd83d", [[30, 138], [30, 112], [40, 126], [50, 104], [60, 126], [70, 112], [70, 138]]); dot("#4dabf7", 50, 130, 5); }
+  if (deco === "ribbon") poly("#e8364b", [[54, 56], [82, 68], [72, 76], [86, 90], [54, 70]]);
+}
+function weaponCanvas(w, height) {
+  const cv = document.createElement("canvas"), c = cv.getContext("2d");
+  cv.width = 300; cv.height = 600; cv.style.height = height; cv.style.maxWidth = "90%";
+  c.scale(3, 3);
+  const p = w.plus || 0;
+  if (p >= 7) { c.shadowColor = p >= 10 ? "#ff3b30" : "#2596e8"; c.shadowBlur = 40; }
+  drawWeapon(c, w);
+  return cv;
+}
+// Просмотр крупным планом
+function inspect(w) {
+  const view = document.createElement("div");
+  view.style.cssText = "position:fixed;inset:0;z-index:20;background:radial-gradient(#4a4458,#14101a 75%);color:#fff3cf;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:16px;gap:8px;font-weight:700";
+  const title = document.createElement("p"), info = document.createElement("p"), close = document.createElement("button");
+  title.textContent = `[${w.rank}] ${w.name} +${w.plus || 0}`;
+  const tpl = (WEAPON_POOL[w.rank] || []).find(x => x.name === w.name);
+  info.textContent = `Урон: ${w.base + (w.plus || 0)}. ${w.desc || (tpl && tpl.desc) || "Базовый меч фермера."}`;
+  close.textContent = "✖ Закрыть";
+  close.onclick = () => view.remove();
+  view.append(title, weaponCanvas(w, "55vh"), info, close);
+  document.body.append(view);
+}
+
 function showInv() {
   const h = rpg(), box = $("inv");
   const sr = h.scrollsByRank || {};
@@ -602,10 +692,7 @@ function showInv() {
 
     const bInspect = document.createElement("button");
     bInspect.textContent = "🔍 Осмотреть";
-    bInspect.onclick = () => {
-      const nextCh = plus >= MAX_PLUS ? "максимум" : `${Math.round(sharpenChance(plus) * 100)}%`;
-      say(`🔍 ${w.name} [${w.rank}] +${plus}\nУрон: ${w.base + plus} (база ${w.base} + ${plus})\nШанс след. заточки: ${nextCh}\n${desc.textContent}`);
-    };
+    bInspect.onclick = () => inspect(w);
 
     const bEq = document.createElement("button");
     bEq.textContent = isEq ? "Надето" : "Надеть";
@@ -623,6 +710,7 @@ function showInv() {
       bUp.textContent = `📜 Заточить +${plus + 1} (${chancePct}%, свитков: ${rankScrolls})`;
       bUp.disabled = rankScrolls <= 0;
     }
+    if (loc !== "town" && !starter) { bUp.textContent = "🔨 Точить у кузнеца в городе"; bUp.disabled = true; }
     bUp.onclick = () => {
       if (starter || plus >= MAX_PLUS || rankScrolls <= 0) return;
       h.scrollsByRank[w.rank]--;
@@ -665,7 +753,9 @@ function showInv() {
       say(`⚔️ ${w.name} выставлен на рынок за ${price} монет.`);
     });
 
-    d.append(info, desc, bInspect, bEq, bUp, inp, bSell);
+    const pic = weaponCanvas(w, "110px");
+    pic.onclick = () => inspect(w);
+    d.append(pic, info, desc, bInspect, bEq, bUp, inp, bSell);
     return d;
   });
   const close = document.createElement("button");
@@ -726,7 +816,6 @@ function mower() {
   ctx.save(); ctx.translate(104, 124);
   R("#4a2a10", 28, 60, 2, 10); R("#4a2a10", 25, 59, 8, 2);
   R("#d8432f", 17, 68, 16, 7); R("#222", 16, 74, 5, 5); R("#222", 29, 74, 5, 5);
-  if (!s.mower) text("5 монет", -6, 74);
   ctx.restore();
 }
 function shed() {
@@ -743,8 +832,7 @@ function man() {
     const ep = ew.plus || 0;
     if (ep >= 10) { R("#ff3b3088", 160, 141, 9, 20); }
     else if (ep >= 7) { R("#2596e888", 160, 141, 9, 20); }
-    R(ew.color, 163, 144, 3, 14);
-    R("#e1b12c", 161, 156, 7, 2);
+    ctx.save(); ctx.translate(155, 130); ctx.scale(.2, .2); drawWeapon(ctx, ew); ctx.restore();
   } else if (water) {
     R("#aaa", 164, 156, 9, 9); R("#2596e8", 165, 156, 7, 3);
   } else if (dig) {
@@ -802,8 +890,120 @@ function joke() {
   R("#4a2a10", x - w / 2 - 1, 41, w + 2, 13); R("#fff", x - w / 2, 42, w, 11);
   ctx.fillStyle = "#4a2a10"; ctx.fillText(banner.t, x, 50);
 }
+// ---------- Город ----------
+let far = false, lastTap = 0;
+const PANELS = ["talk", "shop", "market", "top", "inv", "store", "ask"];
+const closePanels = () => PANELS.forEach(id => { if ($(id)) $(id).hidden = true; });
+function panel(msg, buttons) {
+  const p = document.createElement("p"); p.textContent = msg;
+  $("talk").replaceChildren(p, ...[...buttons, ["✖ Закрыть", () => { $("talk").hidden = true; }]].map(([t, fn]) => {
+    const b = document.createElement("button"); b.textContent = t; b.onclick = fn; return b;
+  }));
+  $("talk").hidden = false;
+}
+function goTown() { closePanels(); loc = "town"; far = false; fx = 90; fy = 200; say("Город. Нажми на кузнеца, лавку или столб. Дважды — на базар вдали."); render(); }
+function goFarm() { closePanels(); loc = "farm"; far = false; fx = 26; fy = 72; say("Ты снова на ферме."); render(); }
+function sign(label, x, y) {
+  box("#6b3f1d", x - 2, y, 4, 15); shape("#e08a2c", [[x - 24, y - 1.5], [x - 15, y - 8], [x + 18, y - 8], [x + 18, y + 5], [x - 15, y + 5]]);
+  ctx.font = "700 8px Rubik,sans-serif"; ctx.textAlign = "center";
+  ctx.fillStyle = "#2b1a0e"; ctx.fillText(label, x + 1, y + 1);
+}
+function person(x, y, hair, dress, woman) {
+  oval("#0003", x, y + 1, 9, 3);
+  if (woman) { oval(hair, x, y - 20, 8, 10); shape(dress, [[x - 4, y - 15], [x + 4, y - 15], [x + 9, y], [x - 9, y]]); }
+  else box(dress, x - 7, y - 15, 14, 15);
+  oval("#f2b98a", x, y - 20, 5, 6); oval(hair, x, y - 25, 6, 3);
+  R("#222", x - 3, y - 21, 1, 2); R("#222", x + 2, y - 21, 1, 2); R("#c0392b", x - 1, y - 17, 3, 1);
+  if (!woman) oval(hair, x, y - 15, 4, 3);
+}
+function stall(x, y, color) {
+  box("#9a5426", x + 2, y, 3, 30); box("#9a5426", x + 41, y, 3, 30);
+  for (let i = 0; i < 5; i++) shape(i % 2 ? "#fff3cf" : color, [[x + i * 9.2, y], [x + i * 9.2 + 9.2, y], [x + i * 9.2 + 9.2, y + 8], [x + i * 9.2 + 4.6, y + 12], [x + i * 9.2, y + 8]]);
+}
+function drawTown() {
+  R("#8fd3ff", 0, 0, 180, 60); R("#6cbd3c", 0, 40, 180, 180);
+  if (far) {
+    [["#e8364b", 8, 60], ["#2596e8", 68, 60], ["#f59f00", 128, 60], ["#8e6cff", 38, 130], ["#00a878", 98, 130]].forEach(([c, x, y], i) => {
+      stall(x, y, c); person(x + 23, y + 30, "#6b3f1d", c, i % 2); box("#c4701f", x, y + 26, 46, 11);
+      for (let k = 0; k < 4; k++) oval(["#e8263b", "#f08c00", "#ffd43b", "#14532d"][(i + k) % 4], x + 8 + k * 10, y + 25, 4, 3);
+    });
+  } else {
+    oval("#57a532", 90, 46, 52, 14);
+    ["#e8364b", "#2596e8", "#f59f00"].forEach((c, i) => { box("#fff3cf", 70 + i * 15, 34, 11, 8); shape(c, [[68 + i * 15, 35], [75.5 + i * 15, 25], [83 + i * 15, 35]]); });
+    text("Базар", 90, 20);
+    shape("#d9b98a", [[82, 48], [98, 48], [128, 220], [52, 220]]);
+    // открытая кузница
+    box("#6e6e78", 8, 62, 66, 46); box("#9a5426", 8, 62, 4, 48); box("#9a5426", 70, 62, 4, 48);
+    shape("#8c2a1f", [[2, 66], [20, 46], [62, 46], [80, 66]]);
+    box("#44444c", 14, 82, 17, 24); oval("#ff7b00", 22, 98, 6, 6); oval("#ffdd59", 22, 100, 3, 4);
+    person(46, 106, "#4a2a10", "#7a4a26");
+    shape("#2d3436", [[54, 92], [70, 92], [66, 97], [64, 106], [58, 106], [59, 97]]);
+    text("Кузница", 40, 42);
+    // лавка семян
+    stall(118, 62, "#e8364b"); person(141, 98, "#c0392b", "#8e44ad", true); box("#c4701f", 118, 96, 46, 14);
+    for (let k = 0; k < 4; k++) box("#f3d29a", 122 + k * 10, 90, 6, 7);
+    text("Семена", 141, 56);
+    // рейтинг на столбе
+    box("#6b3f1d", 29, 128, 4, 36); box("#f3d29a", 18, 122, 26, 20); oval("#ffd43b", 31, 130, 5, 5);
+    text("Рейтинг", 31, 118);
+  }
+  sign(far ? "Назад" : "Ферма", 26, 201);
+}
+const SMITH = ["Хороший клинок не терпит спешки.", "Видел дракона? Бей и сразу отходи в сторону.", "Свитки береги, удача капризна.", "Мой дед ковал подковы. Я кую легенды. И подковы.", "После +7 держи меч нежно."];
+const GIFTS = { flowers: ["💐 Цветы", 150, 20], candy: ["🍬 Конфеты", 250, 15], toy: ["🧸 Мягкую игрушку", 600, 35] };
+const POINTS = { small: 2, big: 3, radish: 3, sunflower: 8, pumpkin: 10, melon: 15 };
+const mood = () => (s.friend || 0) >= 60 ? 2 : (s.friend || 0) >= 20 ? 1 : 0;
+const gifts = () => s.gifts || (s.gifts = {});
+function smith() {
+  panel("🧔 Кузнец: Здорово, фермер! С чем пришёл?", [
+    ["💬 Поговорить", () => say("🧔 " + SMITH[Math.floor(Math.random() * SMITH.length)])],
+    ["🔨 Заточить оружие", () => { $("talk").hidden = true; showInv(); }]]);
+}
+function lady(line) {
+  const hour = Math.floor(Date.now() / 3600000);
+  if (!s.offer || s.offer.h !== hour) { s.offer = { h: hour, items: Object.keys(GIFTS).filter(() => Math.random() < .15) }; save(); }
+  panel(line || ["👩 Здравствуйте. Вам семена?", "👩 О, снова вы! Рада видеть.", "👩 Я как раз о тебе думала 😊"][mood()], [
+    ["🌱 Купить семена", () => { $("talk").hidden = true; showShop(); }],
+    ["😉 Пофлиртовать", () => {
+      if (Date.now() - (s.flirtAt || 0) > 600000) { s.flirtAt = Date.now(); s.friend = (s.friend || 0) + 1; save(); }
+      lady(["👩 Хм... вы всем это говорите?", "👩 Ой, перестаньте... хотя нет, продолжайте.", "👩 Мне с тобой так тепло, хоть и без теплицы."][mood()]);
+    }],
+    ["🎁 Подарить", giftMenu],
+    ...s.offer.items.map(k => [`Купить: ${GIFTS[k][0]} (${GIFTS[k][1]})`, () => {
+      if (s.coins < GIFTS[k][1]) return say("Не хватает монет.");
+      s.coins -= GIFTS[k][1]; gifts()[k] = (gifts()[k] || 0) + 1; save(); say(`Куплено: ${GIFTS[k][0]}. Теперь можно подарить.`);
+    }])]);
+}
+function giftMenu() {
+  const give = (points, what) => { s.friend = (s.friend || 0) + points; save(); lady(`👩 ${what}? ${["Спасибо.", "Как мило, спасибо!", "Ты лучший! Обнимаю 🤗"][mood()]}`); };
+  const list = Object.keys(GIFTS).filter(k => gifts()[k]).map(k => [`${GIFTS[k][0]} (${gifts()[k]})`, () => { gifts()[k]--; give(POINTS[k] || GIFTS[k][2], GIFTS[k][0]); }]);
+  stock().forEach((it, i) => {
+    const icon = EXTRA[it.k] ? EXTRA[it.k].icon : "🍓";
+    list.push([`${icon} ${it.w} г`, () => { stock().splice(i, 1); give(POINTS[it.k] || 2, icon); }]);
+  });
+  panel(list.length ? "Что подарить?" : "Дарить пока нечего: вырасти урожай или купи подарок.", list);
+}
+function townClick(x, y) {
+  const now = Date.now(), double = now - lastTap < 500; lastTap = now;
+  closePanels();
+  if (x <= 44 && y >= 190) { if (!far) return goFarm(); far = false; return render(); }
+  if (far) { if (y >= 50 && y <= 170) $("bazaar").click(); return; }
+  if (x >= 66 && x <= 114 && y <= 50) { if (!double) return say("Базар вдали. Нажми дважды, чтобы подойти."); far = true; fx = 90; fy = 200; say("Базар. Нажми на прилавок."); return render(); }
+  const go = (tx, ty, fn) => walk(tx, ty, "Подхожу…", () => { fn(); return "Город."; });
+  if (x <= 80 && y >= 40 && y <= 110) return go(46, 130, smith);
+  if (x >= 114 && y >= 50 && y <= 112) return go(141, 134, () => lady());
+  if (x >= 14 && x <= 48 && y >= 114 && y <= 166) return go(56, 166, () => $("rating").click());
+  walk(Math.min(170, Math.max(10, x)), Math.min(214, Math.max(120, y)));
+}
+
 function render() {
   const h = rpg();
+  if (loc === "town") {
+    $("weather").textContent = far ? "🏪 Базар" : "🏘 Город";
+    drawTown(); man();
+    $("stats").textContent = `💰 ${s.coins} монет`;
+    return;
+  }
   if (loc === "dungeon") {
     const w = eqWeapon();
     $("weather").textContent = `⚔️ Ур. ${h.lvl} | [${w.rank}] ${w.name} +${w.plus || 0} (урон: ${playerDmg()})`;
@@ -821,6 +1021,7 @@ function render() {
   shed();
   drawShovelProp();
   drawCaveEntrance();
+  sign("Город", 27, 54);
   man();
   if (raining()) {
     R("#1f3a6644", 0, 0, 180, 220);
@@ -942,9 +1143,12 @@ function at(e) {
 }
 $("scene").onmousemove = e => {
   if (busy || loc === "dungeon") return;
+  if (loc === "town") return;
   const i = at(e);
   const r = $("scene").getBoundingClientRect();
   const x = (e.clientX - r.left) * 180 / r.width, y = (e.clientY - r.top) * 220 / r.height;
+  if (x >= 116 && x <= 142 && y >= 176 && y <= 206) return say("✂️ Косилка: 5 монет за стрижку");
+  if (x >= 9 && x <= 43 && y >= 45 && y <= 70) return say("🪧 В город");
   if (x >= 146 && y >= 170 && y <= 206) say("⚔️ Вход в подземелье");
   else if (x >= 54 && x <= 74 && y >= 174 && y <= 208) say(dig ? "Поставить лопату" : "🪏 Взять лопату");
   else if (x >= 146 && y >= 170 && y <= 208) say(rpg().paid ? "⚔️ Подземелье. Вход уже оплачен." : `⚔️ Подземелье. Вход ${ENTRY} монет.`);
@@ -969,6 +1173,8 @@ $("scene").onclick = e => {
   const i = at(e);
   $("ask").hidden = true;
   if (inside) { inside = false; say("Фермер вышел из дома."); return render(); }
+  if (loc === "town") return townClick(x0, y0);
+  if (x0 >= 9 && x0 <= 43 && y0 >= 45 && y0 <= 70) return walk(26, 72, "Иду в город…", () => { goTown(); return "Город. Дважды нажми на базар вдали, чтобы подойти."; });
   if (x0 >= 146 && y0 >= 170 && y0 <= 208) {
     const h = rpg();
     if (!h.paid) {
@@ -1033,7 +1239,7 @@ $("scene").onclick = e => {
     const kind = crop;
     if (EXTRA[kind] && !seeds()[kind]) return say("Таких семян больше нет.");
     walk(px, py, "Сажаю…", () => {
-      if (EXTRA[kind]) { seeds()[kind]--; crop = "berry"; label(); }
+      if (EXTRA[kind]) { if (!--seeds()[kind]) crop = "berry"; label(); }
       s.beds[i] = { crop: kind, watered: raining() ? Date.now() : null };
       return raining() ? "Посажено. Дождь сам всё польёт!" : "Посажено. Теперь полей.";
     });
