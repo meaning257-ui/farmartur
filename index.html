@@ -245,12 +245,12 @@ function bossConfig(lvl) {
   return { name: `Древний дракон 10 ур.`, hp: 1800, dmg: 140, waves: 2, interval: 1150, color: "#f1c40f" };
 }
 
-function trySpawnBoss(force = false) {
+function trySpawnBoss(force = false, forcedLvl = null) {
   const h = rpg();
   if (h.boss && !force) return;
   if (!force && Date.now() < (h.nextBossAt || 0)) return;
   const now = Date.now();
-  const lvl = 1 + Math.floor(Math.random() * 10);
+  const lvl = forcedLvl ? Math.min(10, Math.max(1, forcedLvl)) : (1 + Math.floor(Math.random() * 10));
   const cfg = bossConfig(lvl);
   h.boss = {
     lvl,
@@ -485,40 +485,39 @@ function rollBossLoot(bossLvl) {
   if (!h.scrollsByRank) h.scrollsByRank = { D: 0, C: 0, B: 0, A: 0, S: 0 };
   const loot = [];
 
-  if (bossLvl <= 3) {
-    const dChance = bossLvl === 3 ? 0.20 : bossLvl === 2 ? 0.12 : 0.05;
-    if (Math.random() < dChance) {
-      const pool = WEAPON_POOL.D;
+  const BOSS_LOOT = {
+    1:  { w: [["C", 0.005], ["D", 0.20]],             s: [["C", 0.007], ["D", 0.25]] },
+    2:  { w: [["C", 0.007], ["D", 0.25]],             s: [["C", 0.009], ["D", 0.30]] },
+    3:  { w: [["C", 0.01],  ["D", 0.30]],             s: [["C", 0.015], ["D", 0.35]] },
+    4:  { w: [["C", 0.10],  ["D", 0.20]],             s: [["C", 0.15],  ["D", 0.20]] },
+    5:  { w: [["C", 0.15],  ["D", 0.15]],             s: [["C", 0.20],  ["D", 0.15]] },
+    6:  { w: [["C", 0.20],  ["D", 0.10]],             s: [["C", 0.25],  ["D", 0.10]] },
+    7:  { w: [["B", 0.05],  ["C", 0.20]],             s: [["B", 0.08],  ["C", 0.20]] },
+    8:  { w: [["A", 0.02],  ["B", 0.07], ["C", 0.15]], s: [["A", 0.06],  ["B", 0.12], ["C", 0.15]] },
+    9:  { w: [["A", 0.04],  ["B", 0.10], ["C", 0.10]], s: [["A", 0.08],  ["B", 0.15], ["C", 0.10]] },
+    10: { w: [["S", 0.01],  ["A", 0.05]],             s: [["S", 0.03],  ["A", 0.10]] }
+  };
+
+  const tbl = BOSS_LOOT[Math.min(10, Math.max(1, bossLvl))];
+  if (!tbl) return loot;
+
+  for (const [rank, ch] of tbl.w) {
+    if (Math.random() < ch) {
+      const pool = WEAPON_POOL[rank];
       const tpl = pool[Math.floor(Math.random() * pool.length)];
       h.weapons.push({
         id: Date.now() + Math.floor(Math.random() * 999),
-        name: tpl.name, rank: "D", base: tpl.base, plus: 0, color: tpl.color, desc: tpl.desc || ""
+        name: tpl.name, rank, base: tpl.base, plus: 0, color: tpl.color, desc: tpl.desc || ""
       });
-      loot.push(`⚔️ Выпало оружие [D]: ${tpl.name} (${tpl.base} урона)!`);
+      loot.push(`⚔️ Выпало оружие [${rank}]: ${tpl.name} (${tpl.base} урона)!`);
     }
-    const dScrollChance = bossLvl === 3 ? 0.30 : bossLvl === 2 ? 0.20 : 0.10;
-    if (Math.random() < dScrollChance) {
-      h.scrollsByRank.D = (h.scrollsByRank.D || 0) + 1;
-      loot.push(`📜 Свиток заточки [D] +1 (всего D: ${h.scrollsByRank.D})`);
-    }
-    return loot;
   }
 
-  let rank = bossLvl <= 6 ? "C" : bossLvl <= 9 ? (Math.random() < 0.35 ? "A" : "B") : (Math.random() < 0.30 ? "S" : "A");
-  const chance = bossLvl === 10 ? 0.50 : 0.30;
-  if (Math.random() < chance) {
-    const pool = WEAPON_POOL[rank];
-    const tpl = pool[Math.floor(Math.random() * pool.length)];
-    h.weapons.push({
-      id: Date.now() + Math.floor(Math.random() * 999),
-      name: tpl.name, rank, base: tpl.base, plus: 0, color: tpl.color
-    });
-    loot.push(`⚔️ Выпало оружие [${rank}]: ${tpl.name} (${tpl.base} урона)!`);
-  }
-  if (Math.random() < 0.45) {
-    const sRank = bossLvl <= 6 ? "C" : bossLvl <= 9 ? "B" : (Math.random() < 0.30 ? "S" : "A");
-    h.scrollsByRank[sRank] = (h.scrollsByRank[sRank] || 0) + 1;
-    loot.push(`📜 Свиток заточки [${sRank}] +1`);
+  for (const [sRank, ch] of tbl.s) {
+    if (Math.random() < ch) {
+      h.scrollsByRank[sRank] = (h.scrollsByRank[sRank] || 0) + 1;
+      loot.push(`📜 Свиток заточки [${sRank}] +1 (всего ${sRank}: ${h.scrollsByRank[sRank]})`);
+    }
   }
   return loot;
 }
@@ -668,7 +667,29 @@ function showInv() {
   const h = rpg(), box = $("inv");
   const sr = h.scrollsByRank || {};
   const title = document.createElement("p");
-  title.textContent = `🎒 Инвентарь | 📜 Свитки: D:${sr.D || 0} C:${sr.C || 0} B:${sr.B || 0} A:${sr.A || 0} S:${sr.S || 0}`;
+  title.textContent = `🎒 Инвентарь | 🎟️ Пропуски: ${s.pass || 0} | 📜 Свитки: D:${sr.D || 0} C:${sr.C || 0} B:${sr.B || 0} A:${sr.A || 0} S:${sr.S || 0}`;
+  const passWrap = document.createElement("div");
+  if ((s.pass || 0) > 0) {
+    const pTxt = document.createElement("p");
+    pTxt.textContent = "🎟️ Использовать пропуск (вход без ожидания и без оплаты):";
+    passWrap.append(pTxt);
+    for (let lv = 1; lv <= Math.min(10, h.lvl + 2); lv++) {
+      const pb = document.createElement("button");
+      pb.textContent = `Босс ${lv} ур.`;
+      pb.onclick = () => {
+        if ((s.pass || 0) <= 0) return;
+        s.pass--;
+        h.nextBossAt = 0;
+        h.paid = true;
+        trySpawnBoss(true, lv);
+        save();
+        $("inv").hidden = true;
+        enterDungeon();
+        say(`🎟️ Использован пропуск! Появился ${rpg().boss.name} (${rpg().boss.hp} HP).`);
+      };
+      passWrap.append(pb);
+    }
+  }
   const cards = h.weapons.map(w => {
     const d = document.createElement("div");
     const plus = w.plus || 0;
@@ -761,7 +782,7 @@ function showInv() {
   const close = document.createElement("button");
   close.textContent = "✖ Закрыть инвентарь";
   close.onclick = () => { box.hidden = true; };
-  box.replaceChildren(title, ...cards, close);
+  box.replaceChildren(title, passWrap, ...cards, close);
   box.hidden = false;
 }
 $("invBtn").onclick = () => { if ($("inv").hidden) showInv(); else $("inv").hidden = true; };
@@ -901,6 +922,77 @@ function panel(msg, buttons) {
   }));
   $("talk").hidden = false;
 }
+function goHome() {
+  closePanels();
+  loc = "home";
+  inside = false;
+  fx = 90;
+  fy = 166;
+  say("Уютный дом. Нажми на кровать, чтобы отдохнуть, или на дверь, чтобы выйти на ферму.");
+  render();
+}
+
+function drawHome() {
+  // Стены и пол
+  R("#4b2e1a", 0, 0, 180, 220);
+  R("#d9b98b", 6, 12, 168, 118);
+  for (let y = 26; y < 126; y += 16) R("#c7a474", 6, y, 168, 2);
+  R("#8c5226", 6, 126, 168, 86);
+  for (let y = 138; y < 212; y += 14) R("#78421b", 6, y, 168, 2);
+
+  // Окно с дневным/ночным светом
+  const h = hour();
+  const isNight = h >= 21 || h < 6;
+  box("#6b3f1d", 70, 26, 40, 34);
+  R(isNight ? "#1b2b5e" : "#7fd3ff", 74, 30, 32, 26);
+  if (isNight) { R("#ffe566", 94, 34, 5, 5); R("#fff", 78, 36, 1, 1); R("#fff", 84, 42, 1, 1); }
+  else { oval("#fff8", 84, 40, 7, 3); oval("#fff8", 96, 36, 6, 3); }
+  R("#6b3f1d", 89, 30, 2, 26);
+  R("#6b3f1d", 74, 42, 32, 2);
+
+  // Ковёр в центре
+  box("#9c2b2b", 52, 146, 76, 40);
+  box("#c44536", 56, 150, 68, 32);
+  R("#f2c14e", 60, 154, 60, 24);
+  R("#c44536", 63, 157, 54, 18);
+
+  // Кровать слева
+  box("#6b3f1d", 14, 108, 42, 54);
+  R("#fff3cf", 17, 112, 36, 14); // подушка
+  R("#3b6fb6", 17, 126, 36, 32); // одеяло
+  R("#2a528a", 17, 138, 36, 4);
+  text("Кровать", 35, 104);
+
+  // Стол со свечой справа
+  box("#6b3f1d", 128, 116, 38, 22);
+  R("#8c5226", 128, 116, 38, 5);
+  R("#fff3cf", 145, 107, 4, 9);
+  R(Date.now() % 300 < 150 ? "#ff9f1a" : "#ffdd59", 145, 103, 4, 4);
+  // Картина на стене
+  box("#6b3f1d", 24, 34, 28, 22);
+  R("#75b855", 27, 37, 22, 16);
+  R("#e8263b", 35, 44, 5, 5);
+
+  // Дверь на выход (снизу по центру)
+  box("#6b3f1d", 72, 194, 36, 18);
+  R("#4a2a10", 76, 197, 28, 15);
+  R("#f2c14e", 99, 204, 2, 2);
+  text("Выход", 90, 190);
+}
+
+function homeClick(x, y) {
+  closePanels();
+  if (x >= 68 && x <= 112 && y >= 186) return goFarm();
+  if (x >= 12 && x <= 58 && y >= 104 && y <= 166) {
+    return walk(62, 144, "Отдыхаю…", () => {
+      const h = rpg();
+      h.hp = h.maxHp;
+      return `😌 Ты отдохнул дома! Здоровье полностью восстановлено (${h.hp}/${h.maxHp} HP).`;
+    });
+  }
+  walk(Math.min(164, Math.max(16, x)), Math.min(198, Math.max(132, y)));
+}
+
 function goTown() { closePanels(); loc = "town"; far = false; fx = 90; fy = 200; say("Город. Нажми на кузнеца, лавку или столб. Дважды — на базар вдали."); render(); }
 function goFarm() { closePanels(); loc = "farm"; far = false; fx = 26; fy = 72; say("Ты снова на ферме."); render(); }
 function sign(label, x, y) {
@@ -1094,6 +1186,12 @@ function render() {
     $("stats").textContent = `💰 ${s.coins} монет`;
     return;
   }
+  if (loc === "home") {
+    $("weather").textContent = "🏠 Дом";
+    drawHome(); man();
+    $("stats").textContent = `❤️ ${h.hp}/${h.maxHp} | 💰 ${s.coins} монет`;
+    return;
+  }
   if (loc === "dungeon") {
     const w = eqWeapon();
     $("weather").textContent = `⚔️ Ур. ${h.lvl} | [${w.rank}] ${w.name} +${w.plus || 0} (урон: ${playerDmg()})`;
@@ -1213,6 +1311,10 @@ function shake() {
     seeds()[k] = 1; known()[k] = true;
     msg += `\n🎁 Выпали семена: ${EXTRA[k].icon}! Выбери их кнопкой «Сажаю».`;
   }
+  if (Math.random() < 0.005) {
+    s.pass = (s.pass || 0) + 1;
+    msg += `\n🎟️ Выпал пропуск в подземелье! (Всего: ${s.pass}) — без ожидания, на нужного босса.`;
+  }
   if (n % 10 === 0) talk(JOKES[n / 10 - 1]);
   else if (Math.random() < .25) talk(["Ой, щекотно!", "Эй, полегче!", "Я не копилка!", "Листья не казённые!"][n % 4]);
   return msg;
@@ -1266,7 +1368,7 @@ $("scene").onmousemove = e => {
   const x = (e.clientX - r.left) * 180 / r.width, y = (e.clientY - r.top) * 220 / r.height;
   if (x >= 116 && x <= 142 && y >= 176 && y <= 206) return say("✂️ Косилка: 5 монет за стрижку");
   if (x >= 9 && x <= 43 && y >= 45 && y <= 70) return say("🪧 В город");
-  if (x >= 146 && y >= 170 && y <= 206) say("⚔️ Вход в подземелье");
+  if (x >= 146 && y >= 170 && y <= 206) say((s.pass || 0) > 0 ? `⚔️ Подземелье (есть пропуск: ${s.pass})` : "⚔️ Вход в подземелье");
   else if (x >= 54 && x <= 74 && y >= 174 && y <= 208) say(dig ? "Поставить лопату" : "🪏 Взять лопату");
   else if (x >= 146 && y >= 170 && y <= 208) say(rpg().paid ? "⚔️ Подземелье. Вход уже оплачен." : `⚔️ Подземелье. Вход ${ENTRY} монет.`);
   else if (x >= 16 && x <= 50 && y >= 174 && y <= 208) say("📦 Склад");
@@ -1290,6 +1392,7 @@ $("scene").onclick = e => {
   const i = at(e);
   $("ask").hidden = true;
   if (inside) { inside = false; say("Фермер вышел из дома."); return render(); }
+  if (loc === "home") return homeClick(x0, y0);
   if (loc === "town") return townClick(x0, y0);
   if (x0 >= 9 && x0 <= 43 && y0 >= 45 && y0 <= 70) return walk(26, 72, "Иду в город…", () => { goTown(); return "Город. Дважды нажми на базар вдали, чтобы подойти."; });
   if (x0 >= 146 && y0 >= 170 && y0 <= 208) {
@@ -1318,7 +1421,7 @@ $("scene").onclick = e => {
     return say("🪏 Лопата в руках! Нажми на грядку, чтобы выкопать растение.");
   }
   if (i === -1 && x0 >= 46 && x0 <= 118 && y0 >= 8 && y0 <= 64)
-    return walk(82, 66, "Захожу в дом…", () => { inside = true; return "Фермер спрятался. Нажми на ферму, чтобы выйти."; });
+    return walk(82, 66, "Захожу в дом…", () => { goHome(); return "Уютный дом. Нажми на кровать, чтобы отдохнуть, или на дверь, чтобы выйти."; });
   if ([[4, 6], [150, 4], [122, 20]].some(([tx, ty]) => x0 >= tx && x0 <= tx + 25 && y0 >= ty && y0 <= ty + 32)) {
     const who = x0 < 40 ? 4 : x0 > 148 ? 150 : 122;
     const tx = x0 < 40 ? 30 : x0 > 148 ? 160 : 134;
