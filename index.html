@@ -52,7 +52,7 @@ button:disabled{opacity:.55}
   <div id="shop" hidden></div>
   <div id="talk" hidden></div>
   <nav id="farmnav">
-    <button id="seed">Сажаю: 🍓 клубнику (бесплатно)</button>
+    <button id="music">🎵 Музыка</button><button id="seed">Сажаю: 🍓 клубнику (бесплатно)</button>
     <button id="invBtn">🎒 Инвентарь и заточка</button>
     <button id="shopbtn" hidden>🌱 Магазин семян</button>
     <button id="bazaar" hidden>🏪 Рынок</button>
@@ -921,68 +921,152 @@ function stall(x, y, color) {
   for (let i = 0; i < 5; i++) shape(i % 2 ? "#fff3cf" : color, [[x + i * 9.2, y], [x + i * 9.2 + 9.2, y], [x + i * 9.2 + 9.2, y + 8], [x + i * 9.2 + 4.6, y + 12], [x + i * 9.2, y + 8]]);
 }
 function drawTown() {
-  R("#8fd3ff", 0, 0, 180, 60); R("#6cbd3c", 0, 40, 180, 180);
-  if (far) {
+  const grad = ctx.createLinearGradient(0, 0, 0, 60); grad.addColorStop(0, "#5fb4ff"); grad.addColorStop(1, "#dff4ff");
+  R(grad, 0, 0, 180, 60); oval("#ffe566", 158, 14, 9, 9);
+  const t = Date.now() / 900;
+  for (const [x, y] of [[20, 12], [95, 7], [140, 30]]) { const cx = (x + t) % 210 - 15; for (const [a, r] of [[0, 5], [7, 7], [14, 5]]) oval("#fff", cx + a, y, r, r * .7); }
+  oval("#8fc96a", 30, 58, 70, 22); oval("#7dbb58", 155, 58, 75, 24); R("#6cbd3c", 0, 52, 180, 168);
+  for (let i = 0; i < 150; i++) R(i % 2 ? "#57a532" : "#8ad24e", (i * 47) % 180, 60 + (i * 89) % 160, 2, 1);
+  // мощёная площадь и дорога
+  shape("#cdb188", [[80, 48], [100, 48], [112, 100], [170, 122], [170, 196], [120, 220], [60, 220], [10, 196], [10, 122], [68, 100]]);
+  for (let y = 108; y < 214; y += 9) for (let x = 20 + (y % 2) * 6; x < 164; x += 13) oval("#b6996f", x, y, 4.5, 2.5);
+  if (!far) {
+    oval("#57a532", 90, 46, 48, 12);
+    ["#e8364b", "#2596e8", "#f59f00"].forEach((c, i) => { box("#fff3cf", 70 + i * 15, 36, 11, 8); shape(c, [[68 + i * 15, 37], [75.5 + i * 15, 27], [83 + i * 15, 37]]); });
+    text("Базар", 90, 20);
+    // кузница
+    box("#8d8d95", 6, 62, 70, 46); for (let y = 68; y < 106; y += 9) for (let x = 8 + (y % 2) * 5; x < 68; x += 14) R("#77777f", x, y, 11, 6);
+    box("#44444c", 58, 42, 9, 18); for (let k = 0; k < 3; k++) oval("#ddd8", 63 + Math.sin(t + k) * 3, 36 - k * 8, 4 + k, 3 + k);
+    shape("#a83a28", [[0, 66], [18, 46], [64, 46], [82, 66]]); for (let x = 12; x < 72; x += 10) R("#7c2418", x, 55, 6, 2);
+    box("#3a3a42", 12, 78, 22, 28); oval("#ff7b00", 23, 98, 8, 7); oval("#ffdd59", 23 + Math.sin(t * 9), 100, 4, 5);
+    box("#9a5426", 6, 62, 4, 48); box("#9a5426", 72, 62, 4, 48);
+    person(48, 108, "#4a2a10", "#7a4a26"); box("#555", 58, 100, 14, 8); shape("#2d3436", [[54, 92], [74, 92], [68, 100], [60, 100]]);
+    text("Кузница", 40, 42);
+    // лавка с продавщицей
+    box("#f3d9a8", 116, 66, 50, 42); for (let y = 74; y < 96; y += 10) { R("#9a5426", 119, y, 44, 2); for (let x = 121; x < 160; x += 9) oval(["#e8263b", "#f08c00", "#55a63a"][(x + y) % 3], x, y - 3, 2.5, 3); }
+    stall(118, 62, "#e8364b"); person(141, 100, "#c0392b", "#8e44ad", true); box("#c4701f", 116, 96, 50, 14);
+    for (let k = 0; k < 5; k++) { box("#f3d29a", 119 + k * 9.5, 91, 6, 7); oval("#55c23a", 122 + k * 9.5, 90, 2, 2); }
+    text("Семена", 141, 56);
+    // столб рейтинга
+    box("#6b3f1d", 29, 128, 4, 36); box("#f3d29a", 18, 122, 26, 20); oval("#ffd43b", 31, 130, 5, 5);
+    text("Рейтинг", 31, 118);
+    // фонтан, фонари, клумбы
+    oval("#8d8a72", 138, 172, 20, 9); oval("#4dabf7", 138, 170, 16, 6); box("#aaa78c", 136, 154, 4, 16); oval("#aaa78c", 138, 154, 8, 3);
+    for (let k = 0; k < 8; k++) { const p = (t * 2 + k / 8) % 1, d = k % 2 ? 1 : -1; oval("#dff4ff", 138 + d * p * (6 + k), 152 - Math.sin(p * 3.14) * 10 + p * 16, 1.2, 1.2); }
+    for (const x of [70, 112]) { box("#3a3a42", x, 122, 3, 28); box("#ffd43b", x - 3, 114, 9, 9); oval("#3a3a42", x + 1.5, 113, 6, 2); }
+    tree(150, 108, "#d970b0", "#f6b3da"); tree(2, 164, "#2e7d32", "#55a63a");
+    for (const [x, y] of [[88, 74], [104, 92], [62, 188], [168, 196], [8, 116]]) { oval("#2f8a2f", x, y, 8, 5); ["#ff4d6d", "#fff", "#ffd43b"].forEach((c, i) => oval(c, x - 4 + i * 4, y - 2 - i % 2 * 2, 1.8, 1.8)); }
+    for (let i = 0; i < 12; i++) shape(["#e8364b", "#ffd43b", "#2596e8"][i % 3], [[76 + i * 3.5, 62 + Math.sin(i / 3.5) * 6], [79 + i * 3.5, 62 + Math.sin(i / 3.5) * 6], [77.5 + i * 3.5, 68 + Math.sin(i / 3.5) * 6]]);
+  } else {
     [["#e8364b", 8, 60], ["#2596e8", 68, 60], ["#f59f00", 128, 60], ["#8e6cff", 38, 130], ["#00a878", 98, 130]].forEach(([c, x, y], i) => {
       stall(x, y, c); person(x + 23, y + 30, "#6b3f1d", c, i % 2); box("#c4701f", x, y + 26, 46, 11);
       for (let k = 0; k < 4; k++) oval(["#e8263b", "#f08c00", "#ffd43b", "#14532d"][(i + k) % 4], x + 8 + k * 10, y + 25, 4, 3);
     });
-  } else {
-    oval("#57a532", 90, 46, 52, 14);
-    ["#e8364b", "#2596e8", "#f59f00"].forEach((c, i) => { box("#fff3cf", 70 + i * 15, 34, 11, 8); shape(c, [[68 + i * 15, 35], [75.5 + i * 15, 25], [83 + i * 15, 35]]); });
-    text("Базар", 90, 20);
-    shape("#d9b98a", [[82, 48], [98, 48], [128, 220], [52, 220]]);
-    // открытая кузница
-    box("#6e6e78", 8, 62, 66, 46); box("#9a5426", 8, 62, 4, 48); box("#9a5426", 70, 62, 4, 48);
-    shape("#8c2a1f", [[2, 66], [20, 46], [62, 46], [80, 66]]);
-    box("#44444c", 14, 82, 17, 24); oval("#ff7b00", 22, 98, 6, 6); oval("#ffdd59", 22, 100, 3, 4);
-    person(46, 106, "#4a2a10", "#7a4a26");
-    shape("#2d3436", [[54, 92], [70, 92], [66, 97], [64, 106], [58, 106], [59, 97]]);
-    text("Кузница", 40, 42);
-    // лавка семян
-    stall(118, 62, "#e8364b"); person(141, 98, "#c0392b", "#8e44ad", true); box("#c4701f", 118, 96, 46, 14);
-    for (let k = 0; k < 4; k++) box("#f3d29a", 122 + k * 10, 90, 6, 7);
-    text("Семена", 141, 56);
-    // рейтинг на столбе
-    box("#6b3f1d", 29, 128, 4, 36); box("#f3d29a", 18, 122, 26, 20); oval("#ffd43b", 31, 130, 5, 5);
-    text("Рейтинг", 31, 118);
   }
+  const h = hour(); if (h >= 21 || h < 6) R("#0b154077", 0, 0, 180, 220); else if (h >= 19) R("#3a1f5c33", 0, 0, 180, 220);
   sign(far ? "Назад" : "Ферма", 26, 201);
 }
+
 const SMITH = ["Хороший клинок не терпит спешки.", "Видел дракона? Бей и сразу отходи в сторону.", "Свитки береги, удача капризна.", "Мой дед ковал подковы. Я кую легенды. И подковы.", "После +7 держи меч нежно."];
 const GIFTS = { flowers: ["💐 Цветы", 150, 20], candy: ["🍬 Конфеты", 250, 15], toy: ["🧸 Мягкую игрушку", 600, 35] };
 const POINTS = { small: 2, big: 3, radish: 3, sunflower: 8, pumpkin: 10, melon: 15 };
 const mood = () => (s.friend || 0) >= 60 ? 2 : (s.friend || 0) >= 20 ? 1 : 0;
 const gifts = () => s.gifts || (s.gifts = {});
+function rollOffer() {
+  const keys = Object.keys(GIFTS);
+  if (!s.smithOffer || !s.smithOffer.item) s.smithOffer = { item: Math.random() < .2 ? keys[Math.floor(Math.random() * keys.length)] : "" };
+  save();
+}
 function smith() {
-  panel("🧔 Кузнец: Здорово, фермер! С чем пришёл?", [
-    ["💬 Поговорить", () => say("🧔 " + SMITH[Math.floor(Math.random() * SMITH.length)])],
-    ["🔨 Заточить оружие", () => { $("talk").hidden = true; showInv(); }]]);
-}
-function lady(line) {
-  const hour = Math.floor(Date.now() / 3600000);
-  if (!s.offer || s.offer.h !== hour) { s.offer = { h: hour, items: Object.keys(GIFTS).filter(() => Math.random() < .15) }; save(); }
-  panel(line || ["👩 Здравствуйте. Вам семена?", "👩 О, снова вы! Рада видеть.", "👩 Я как раз о тебе думала 😊"][mood()], [
-    ["🌱 Купить семена", () => { $("talk").hidden = true; showShop(); }],
-    ["😉 Пофлиртовать", () => {
-      if (Date.now() - (s.flirtAt || 0) > 600000) { s.flirtAt = Date.now(); s.friend = (s.friend || 0) + 1; save(); }
-      lady(["👩 Хм... вы всем это говорите?", "👩 Ой, перестаньте... хотя нет, продолжайте.", "👩 Мне с тобой так тепло, хоть и без теплицы."][mood()]);
-    }],
-    ["🎁 Подарить", giftMenu],
-    ...s.offer.items.map(k => [`Купить: ${GIFTS[k][0]} (${GIFTS[k][1]})`, () => {
+  rollOffer();
+  const k = s.smithOffer.item;
+  panel(k ? `🧔 Кузнец: Есть тут кое-что: ${GIFTS[k][0]}. Возьмёшь?` : "🧔 Кузнец: Здорово, фермер! С чем пришёл?", [
+    ["💬 Поговорить", () => { smith(); say("🧔 " + SMITH[Math.floor(Math.random() * SMITH.length)]); }],
+    ["🔨 Заточить оружие", () => { $("talk").hidden = true; showInv(); }],
+    ...(k ? [[`Купить за ${GIFTS[k][1]} монет`, () => {
       if (s.coins < GIFTS[k][1]) return say("Не хватает монет.");
-      s.coins -= GIFTS[k][1]; gifts()[k] = (gifts()[k] || 0) + 1; save(); say(`Куплено: ${GIFTS[k][0]}. Теперь можно подарить.`);
-    }])]);
+      s.coins -= GIFTS[k][1]; gifts()[k] = (gifts()[k] || 0) + 1; s.smithOffer.item = ""; save(); $("talk").hidden = true; say(`Куплено: ${GIFTS[k][0]}.`);
+    }]] : [])]);
 }
-function giftMenu() {
-  const give = (points, what) => { s.friend = (s.friend || 0) + points; save(); lady(`👩 ${what}? ${["Спасибо.", "Как мило, спасибо!", "Ты лучший! Обнимаю 🤗"][mood()]}`); };
-  const list = Object.keys(GIFTS).filter(k => gifts()[k]).map(k => [`${GIFTS[k][0]} (${gifts()[k]})`, () => { gifts()[k]--; give(POINTS[k] || GIFTS[k][2], GIFTS[k][0]); }]);
-  stock().forEach((it, i) => {
-    const icon = EXTRA[it.k] ? EXTRA[it.k].icon : "🍓";
-    list.push([`${icon} ${it.w} г`, () => { stock().splice(i, 1); give(POINTS[it.k] || 2, icon); }]);
-  });
-  panel(list.length ? "Что подарить?" : "Дарить пока нечего: вырасти урожай или купи подарок.", list);
+// ---------- Разговор с продавщицей ----------
+function drawGirl(c, face) {
+  const P = (color, d, line = "#8a4b3a") => { const p = new Path2D(d); c.fillStyle = color; c.fill(p); if (line) { c.strokeStyle = line; c.lineWidth = 1.2; c.stroke(p); } };
+  const S = (color, w, d) => { c.strokeStyle = color; c.lineWidth = w; c.lineCap = "round"; c.stroke(new Path2D(d)); };
+  const E = (color, x, y, rx, ry) => { c.beginPath(); c.ellipse(x, y, rx, ry, 0, 0, 7); c.fillStyle = color; c.fill(); };
+  const G = (y0, y1, a, b) => { const g = c.createLinearGradient(0, y0, 0, y1); g.addColorStop(0, a); g.addColorStop(1, b); return g; };
+  c.fillStyle = G(0, 360, "#ffe9f0", "#f4b98a"); c.fillRect(0, 0, 300, 360);
+  for (let i = 0; i < 26; i++) E(["#ffffff88", "#ffd1dc99", "#fff2a899"][i % 3], (i * 79) % 300, (i * 53) % 360, 5 + i % 4 * 3, 5 + i % 4 * 3);
+  const gold = G(30, 350, "#ffe680", "#d99a2b");
+  P(gold, "M150 34C82 34 66 96 68 150C70 205 40 235 52 285C60 320 38 335 60 352C95 365 120 320 116 270L184 270C180 320 205 365 240 352C262 335 240 320 248 285C260 235 230 205 232 150C234 96 218 34 150 34Z", "#a86f1c");
+  P("#ffd9c2", "M134 205L166 205L168 250Q150 266 132 250Z", null);
+  P("#ffd9c2", "M70 360C74 290 100 262 134 250Q150 262 166 250C200 262 226 290 230 360Z");
+  P(G(280, 360, "#7fc8f8", "#3f7fd0"), "M70 360C74 305 90 280 108 270Q122 308 150 304Q178 308 192 270C210 280 226 305 230 360Z", "#2c5a99");
+  S("#fff", 4, "M108 271Q122 308 150 304Q178 308 192 271");
+  S("#c9962f", 1.5, "M132 252Q150 280 168 252"); E("#7fe3ff", 150, 268, 4.5, 6);
+  P(G(90, 228, "#ffe6d5", "#fccbb0"), "M98 128C98 76 202 76 202 128C203 172 186 205 166 219Q150 231 134 219C114 205 97 172 98 128Z", "#d99a80");
+  const happy = face === "happy", sad = face === "sad";
+  for (const [x, d] of [[126, -1], [174, 1]]) {
+    if (happy) S("#5a2f20", 3.5, `M${x - 14} 151Q${x} 138 ${x + 14} 151`);
+    else {
+      P("#fff", `M${x - 16} 148Q${x} 130 ${x + 16} 148Q${x} 163 ${x - 16} 148Z`, null);
+      E("#2f8fe0", x, 147, 8.5, 9.5); E("#123b73", x, 148, 4.5, 5.5); E("#fff", x + 3, 143, 3, 3); E("#fff9", x - 3, 152, 1.5, 1.5);
+      S("#3d1f14", 3.5, `M${x - 16} 147Q${x} 129 ${x + 16} 147`);
+      for (const k of [0, 5, 10]) S("#3d1f14", 1.8, `M${x + d * (15 - k / 2)} ${145 - k / 2}L${x + d * (23 - k)} ${141 - k}`);
+    }
+    S("#c28a35", 3, `M${x - 14} ${sad && d > 0 ? 124 : sad ? 116 : 122}Q${x} 113 ${x + 14} ${sad && d < 0 ? 124 : sad ? 116 : 122}`);
+    E(happy ? "#ff6f9166" : "#ff8fa53d", x + d * 8, 174, 14, 7);
+  }
+  S("#e0a088", 2, "M149 170Q153 176 147 177");
+  if (happy) { P("#a82345", "M132 191Q150 196 168 191Q162 212 150 212Q138 212 132 191Z", "#d6336c"); P("#fff", "M136 193Q150 197 164 193L161 198Q150 201 139 198Z", null); }
+  else if (sad) P("#e0607e", "M138 202Q150 190 162 202Q150 198 138 202Z", null);
+  else { P("#e8507a", "M134 195Q143 187 150 192Q157 187 166 195Q150 199 134 195Z", null); P("#f4749a", "M134 195Q150 199 166 195Q160 208 150 208Q140 208 134 195Z", null); E("#fff8", 154, 202, 5, 1.8); }
+  P(gold, "M150 46C108 46 90 82 94 160C86 190 98 214 84 240C72 210 82 190 78 160C68 80 100 38 150 36C204 38 232 82 222 160C218 190 228 212 214 240C202 214 214 190 206 160C210 120 202 92 184 80C170 108 132 124 100 122C120 104 142 90 152 68C150 60 150 52 150 46Z", "#a86f1c");
+  for (const d of ["M148 50Q128 92 104 108", "M162 56Q198 78 208 128", "M82 110Q74 170 88 222", "M218 110Q226 170 214 222", "M64 250Q76 300 62 340", "M236 250Q224 300 238 340"]) S("#fff3a8", 2.5, d);
+  E("#8fe0ff", 93, 182, 3.5, 6); E("#8fe0ff", 207, 182, 3.5, 6);
+  for (let i = 0; i < 5; i++) E("#ff8fc0", 202 + 9 * Math.cos(i * 1.26), 76 + 9 * Math.sin(i * 1.26), 7, 7); E("#fff2a8", 202, 76, 5, 5);
 }
+// [её реплика, [удачный ответ, реакция], [обычный], [раздражающий], [раздражающий]]
+const TALKS = [
+  ["Как прошёл твой день?", ["Долгий. Зато сейчас стало легче.", "Приятно слышать."], ["Нормально, как обычно.", "Ну и хорошо."], ["Тебе правда интересно? Продавай молча.", "Вот это манеры!"], ["Лучше твоего, ты же весь день стоишь.", "Очень смешно. Нет."]],
+  ["Я переставила цветы. Заметил?", ["Да, теперь их лучше видно с дороги.", "Ты и правда заметил!"], ["Вроде стало симпатично.", "Вроде? Ну ладно."], ["А они разве были?", "Я их неделю поливала..."], ["Зря, раньше было лучше.", "Тебя не спросили."]],
+  ["Что ты думаешь о дожде?", ["Люблю: можно не бегать с ведром и зайти к тебе.", "Заходи, чай найдётся."], ["Для грядок полезно.", "Это да."], ["Скучный вопрос.", "Скучный? Понятно."], ["Главное, чтобы твоя лавка не протекла, а то семена сгниют.", "Типун тебе на язык!"]],
+  ["Мне идёт это платье?", ["Цвет очень подходит к твоим глазам.", "Ой, спасибо..."], ["Обычное платье, нормально.", "Ясно."], ["Вчерашнее было лучше.", "Ах вот как."], ["Идёт. Оно хоть что-то скрывает?", "Это уже грубо!"]],
+  ["Я подумываю закрыть лавку пораньше.", ["Устала? Давай помогу убрать ящики.", "Как мило, что предложил."], ["Дело твоё.", "Моё, конечно."], ["Сначала продай мне семена!", "Я тебе не автомат."], ["Опять лентяйничаешь?", "Я с шести утра на ногах!"]],
+  ["Как тебе мои семена?", ["Всходят дружно. Видно, что ты их перебираешь.", "Каждое зёрнышко!"], ["Растут, не жалуюсь.", "И то хорошо."], ["У кузнеца дешевле было бы.", "Ну и иди к кузнецу."], ["Половина, наверное, пустые.", "Обидно вообще-то."]],
+];
+function lady(start) {
+  closePanels();
+  const view = document.createElement("div");
+  view.style.cssText = "position:fixed;inset:0;z-index:20;overflow:auto;background:#2b1a0ef2;display:flex;flex-direction:column;align-items:center;gap:8px;padding:12px;text-align:center";
+  const cv = document.createElement("canvas"), c = cv.getContext("2d"); cv.width = 600; cv.height = 720; c.scale(2, 2);
+  cv.style.cssText = "height:46vh;max-width:100%;border:5px solid #c9853c;border-radius:18px;flex:none";
+  const line = document.createElement("p"), list = document.createElement("div");
+  line.style.cssText = "background:#fff3cf;border-radius:14px;padding:10px;max-width:420px;font-weight:700";
+  const button = (t, fn) => { const b = document.createElement("button"); b.textContent = t; b.onclick = fn; b.style.cssText = "display:block;width:100%;margin:6px 0"; return b; };
+  list.style.cssText = "width:100%;max-width:420px";
+  const show = (text, face, buttons) => { drawGirl(c, face); line.textContent = text; list.replaceChildren(...buttons); };
+  const usual = () => mood() === 2 ? "happy" : "calm";
+  const menu = (text, face = usual()) => show(text, face, [button("💬 Поговорить", talk), button("🎁 Подарить", give), button("🌱 Купить семена", () => { view.remove(); showShop(); }), button("✖ Уйти", () => view.remove())]);
+  const react = (points, reply) => { s.friend = Math.max(0, (s.friend || 0) + points); save(); menu(reply, points >= 2 ? "happy" : points < 0 ? "sad" : "calm"); };
+  function talk() {
+    if (s.talks >= 3) {
+      if (Date.now() - (s.talkAt || 0) < 10000) return menu("Секунду, обслужу покупателя. Спроси чуть позже.");
+      s.talks = 0;
+    }
+    const [ask, ...answers] = TALKS[(s.topic = ((s.topic || 0) + 1) % TALKS.length)];
+    const options = answers.map(([mine, reply], i) => ({ mine, reply, points: [2, 0, -3, -3][i] })).sort(() => Math.random() - .5);
+    show(ask, usual(), options.map(o => button(o.mine, () => { s.talks = (s.talks || 0) + 1; s.talkAt = Date.now(); react(o.points, o.reply); })));
+  }
+  function give() {
+    const items = Object.keys(GIFTS).filter(k => gifts()[k]).map(k => button(`${GIFTS[k][0]} (${gifts()[k]})`, () => { gifts()[k]--; react(GIFTS[k][2], ["Спасибо.", "Как мило, спасибо!", "Ты лучший!"][mood()]); }));
+    stock().forEach((it, i) => { const icon = EXTRA[it.k] ? EXTRA[it.k].icon : "🍓"; items.push(button(`${icon} ${it.w} г`, () => { stock().splice(i, 1); react(POINTS[it.k] || 2, `${icon} Мне? Спасибо!`); })); });
+    show(items.length ? "Это мне?" : "Подарка пока нет. Вырасти что-нибудь или загляни к кузнецу.", usual(), [...items, button("← Назад", () => menu("О чём ещё?"))]);
+  }
+  view.append(cv, line, list);
+  document.body.append(view);
+  menu(["Здравствуйте. Чем помочь?", "О, снова вы! Рада видеть.", "Я как раз о тебе думала."][mood()]);
+}
+
 function townClick(x, y) {
   const now = Date.now(), double = now - lastTap < 500; lastTap = now;
   closePanels();
@@ -1507,6 +1591,34 @@ else cloud.getItem("farm2", (err, value) => {
   const keys = Array.from({ length: Number(value.slice(1)) }, (_, i) => "farm2_" + i);
   cloud.getItems(keys, (e, parts) => begin(newest(e ? null : keys.map(k => parts[k]).join(""))));
 });
+// ---------- Музыка (своя, играет прямо из кода) ----------
+const TRACKS = { farm: [[76, 0, 0, 72, 0, 0, 74, 0, 72, 0, 0, 69, 0, 0, 0, 0, 74, 0, 0, 77, 0, 0, 76, 0, 72, 0, 0, 0, 0, 0, 0, 0], [48, 52, 45, 52, 50, 53, 48, 43], 420, "sine"], dungeon: [[57, 0, 0, 0, 60, 0, 0, 0, 59, 0, 0, 0, 56, 0, 0, 0, 57, 0, 0, 0, 64, 0, 0, 0, 62, 0, 60, 0, 0, 0, 0, 0], [33,33,32,32,33,36,29,32], 450, "triangle"] };
+let audio = null, step = 0, musicOn = true;
+try { musicOn = localStorage.getItem("music") !== "off"; } catch (e) {}
+function tone(note, len, type, vol) {
+  const o = audio.createOscillator(), g = audio.createGain(), t = audio.currentTime;
+  o.type = type; o.frequency.value = 440 * Math.pow(2, (note - 69) / 12);
+  g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.001, t + len);
+  o.connect(g).connect(audio.destination); o.start(t); o.stop(t + len);
+}
+function playStep() {
+  const [melody, bass, ms, type] = TRACKS[loc === "dungeon" ? "dungeon" : "farm"];
+  if (musicOn && !document.hidden) {
+    const n = melody[step % melody.length];
+    if (n) tone(n, ms / 180, type, 0.05);
+    if (step % 4 === 0) tone(bass[(step / 4) % bass.length], ms / 160, "sine", 0.06);
+    step++;
+  }
+  setTimeout(playStep, ms);
+}
+const musicLabel = () => { $("music").textContent = musicOn ? "🎵 Музыка: вкл" : "🔇 Музыка: выкл"; };
+// Браузер разрешает звук только после первого нажатия
+document.addEventListener("pointerdown", () => {
+  if (!audio) { const A = window.AudioContext || window.webkitAudioContext; if (!A) return; audio = new A(); playStep(); }
+  else if (audio.state === "suspended") audio.resume();
+});
+$("music").onclick = () => { musicOn = !musicOn; try { localStorage.setItem("music", musicOn ? "on" : "off"); } catch (e) {} musicLabel(); };
+musicLabel();
 </script>
 </body>
 </html>
