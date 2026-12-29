@@ -1135,11 +1135,45 @@ const SIZE = 8;
 const stock = () => Array.isArray(s.store) ? s.store : (s.store = []);
 const PRICE = { small: 5, big: 10, radish: 30 };
 const EXTRA = {
-  radish: { icon: "🔴", name: "редис", cost: 20, price: 50, color: "#d6246e", w: [15, 50] },
-  sunflower: { icon: "🌻", name: "подсолнух", cost: 60, price: 150, color: "#ffd43b", w: [100, 500] },
-  pumpkin: { icon: "🎃", name: "тыква", cost: 150, price: 420, color: "#f08c00", w: [3000, 10000] },
-  melon: { icon: "🍉", name: "арбуз", cost: 300, price: 900, color: "#14532d", w: [3000, 10000] },
+  radish: { icon: "🔴", name: "редис", cost: 20, price: 50, color: "#d6246e", w: [15, 120] },
+  sunflower: { icon: "🌻", name: "подсолнух", cost: 60, price: 150, color: "#ffd43b", w: [100, 1200] },
+  pumpkin: { icon: "🎃", name: "тыква", cost: 150, price: 420, color: "#f08c00", w: [3000, 25000] },
+  melon: { icon: "🍉", name: "арбуз", cost: 300, price: 900, color: "#14532d", w: [3000, 25000] },
 };
+
+function randInt(lo, hi) {
+  return lo + Math.floor(Math.random() * (hi - lo + 1));
+}
+
+function rollRangedWeight(minW, maxW) {
+  const span = maxW - minW;
+  const band = (a, b) => [
+    minW + Math.round(span * a),
+    Math.max(minW + Math.round(span * a), minW + Math.round(span * b))
+  ];
+  const r = Math.random();
+  let lo, hi;
+  if (r < 0.88) [lo, hi] = band(0, 0.70);
+  else if (r < 0.96) [lo, hi] = band(0.70, 0.80);
+  else if (r < 0.9925) [lo, hi] = band(0.80, 0.90);
+  else if (r < 0.997) [lo, hi] = band(0.90, 0.95);
+  else if (r < 0.999) [lo, hi] = band(0.95, 0.98);
+  else if (r < 0.9995) [lo, hi] = band(0.98, 0.99);
+  else [lo, hi] = band(0.99, 1.0);
+  return randInt(lo, Math.min(maxW, hi));
+}
+
+function rollBerryWeight() {
+  const r = Math.random();
+  if (r < 0.285) return randInt(10, 24);
+  if (r < 0.57) return randInt(25, 39);
+  if (r < 0.9165) return randInt(40, 69);
+  if (r < 0.9865) return randInt(70, 80);
+  if (r < 0.9965) return randInt(81, 90);
+  if (r < 0.9985) return randInt(91, 95);  // 0.20%
+  if (r < 0.9995) return randInt(96, 98);  // 0.10%
+  return randInt(99, 100);                 // 0.05%
+}
 const known = () => s.known || (s.known = {});
 function record(sort, w) {
   if (!s.records) s.records = {};
@@ -1184,22 +1218,15 @@ function harvest(i) {
   s.beds[i] = null;
   const x = EXTRA[b.crop];
   if (x) {
-    const g = x.w[0] + Math.floor(Math.random() * (x.w[1] - x.w[0] + 1));
+    const g = rollRangedWeight(x.w[0], x.w[1]);
     st.push({ k: b.crop, w: g }); showCells(); record(x.name, g);
     return `${x.icon} ${g} г. Уже на складе.` + grew(b.crop, g);
   }
-  if (b.crop === "radish") {
-    const g = 100 + Math.floor(Math.random() * 201);
-    st.push({ k: "radish", w: g }); showCells();
-    return `🔴 Редис ${g} г. Уже на складе.`;
-  }
-  const r = Math.random();
-  const [lo, hi] = r < .43 ? [40, 60] : r < .715 ? [25, 39] : [10, 24];
-  const w = lo + Math.floor(Math.random() * (hi - lo + 1));
+  const w = rollBerryWeight();
   st.push({ k: w >= 40 ? "big" : "small", w }); showCells();
   s.best = Math.max(s.best, w);
   if (w >= 40) s.big++;
-  if (w === 60) s.kilo++;
+  if (w === 100) s.kilo++;
   record("клубника", w);
   return `🍓 ${w} г. Ягода на складе.` + grew("berry", w);
 }
@@ -1413,7 +1440,7 @@ function renderRating() {
         const recs = p.records || {};
         let w = recs[key] || 0;
         if (!w && (p.sort === key || (!p.sort && key === "клубника"))) w = p.w || p.best || 0;
-        if (key === "клубника" && w > 60) continue;
+        if (key === "клубника" && w > 100) continue;
         if (w > 0 && (!best || w > best.w)) best = { name: p.name || "Игрок", w };
       }
       const line = document.createElement("p");
@@ -1567,7 +1594,7 @@ $("list").onclick = () => deal(async () => {
 function begin(text) {
   try { if (text) s = JSON.parse(text); } catch (e) {}
   if (!s.mown) { s.mown = Date.now(); save(); }
-  if (s.best > 60) { s.best = 0; s.kilo = 0; if (s.record && s.record.sort === "клубника") delete s.record; }
+  if (s.best > 100) { s.best = 0; s.kilo = 0; if (s.record && s.record.sort === "клубника") delete s.record; }
   render(); send(); collect().catch(() => {});
   setInterval(() => {
     checkBossRotation();
