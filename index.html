@@ -36,6 +36,13 @@ button:disabled{opacity:.55}
 #ask button{min-width:130px;margin:4px}
 #talk{margin:0 16px 12px;padding:12px;background:#fff3cf;border-radius:14px;text-align:center;font-weight:700}
 #talk button{margin:4px}
+#modal{position:fixed;inset:0;z-index:30;background:#140d1acc;display:flex;align-items:center;justify-content:center;padding:16px}
+#modal[hidden]{display:none}
+#modalBox{width:100%;max-width:400px;background:#fff3cf;color:#4a2a10;border:4px solid #a8662a;border-radius:18px;padding:16px;text-align:center;font-weight:700;line-height:1.5;box-shadow:0 10px 30px #0009}
+#modalTitle{font-size:18px;margin-bottom:8px}
+#modalBody{white-space:pre-line;margin-bottom:14px;font-size:14px}
+#modalActions{display:flex;flex-wrap:wrap;gap:8px;justify-content:center}
+#modalActions button{min-width:140px}
 </style>
 </head>
 <body>
@@ -60,6 +67,13 @@ button:disabled{opacity:.55}
   </nav>
   <div id="top" hidden></div>
   <p id="stats"></p>
+</div>
+<div id="modal" hidden>
+  <div id="modalBox">
+    <div id="modalTitle"></div>
+    <div id="modalBody"></div>
+    <div id="modalActions"></div>
+  </div>
 </div>
 <script>
 const tg = window.Telegram && window.Telegram.WebApp;
@@ -110,7 +124,7 @@ function text(t, x, y) {
   ctx.font = "700 8px Rubik,sans-serif"; ctx.textAlign = "center";
   const w = ctx.measureText(t).width + 8; R("#4a2a10cc", x - w / 2, y - 8, w, 11); ctx.fillStyle = "#fff3cf"; ctx.fillText(t, x, y);
 }
-let shaking = -1, shakeEnd = 0, banner = null, hitFlash = 0;
+let shaking = -1, shakeEnd = 0, banner = null, hitFlash = 0, dmgPopups = [];
 const INK = "#2b1a0e";
 function shape(color, pts) {
   ctx.beginPath(); pts.forEach(([x, y], i) => i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)); ctx.closePath();
@@ -361,18 +375,31 @@ function updateBossWave() {
       if (wave.lanes.includes(lane)) {
         wave.hit = true;
         h.hp -= h.boss.dmg;
+        dmgPopups.push({ text: `-${h.boss.dmg} HP`, x: LANE_X[lane], y: 158, until: now + 1100, color: "#ff3b30" });
         say(`🔥 Волна задела тебя! -${h.boss.dmg} HP (осталось ${Math.max(0, h.hp)}/${h.maxHp})`);
         save();
         if (h.hp <= 0) {
+          const deadBossName = h.boss.name;
           const fee = Math.min(h.boss.lvl * 15, s.coins); // половина награды за этого босса
           s.coins -= fee;
-          h.hp = h.maxHp;
+          h.hp = 0;
           h.boss = null;
           h.paid = false;
           h.nextBossAt = Date.now() + BOSS_INTERVAL;
           wave = null;
           save();
-          leaveDungeon(`💀 Босс победил и скрылся!\nНа лечение списано ${fee} монет. Следующий босс через 3 часа.`);
+          leaveDungeon(`💀 Вы умерли в бою с ${deadBossName}.`);
+          openModal(
+            "💀 Вы умерли",
+            `Вас одолел ${deadBossName}.\nНа лечение списано ${fee} монет.\nСледующий босс появится через 3 часа.`,
+            [["🔄 Воскреснуть", () => {
+              const rh = rpg();
+              rh.hp = rh.maxHp;
+              save();
+              render();
+              say(`✨ Вы воскресли (${rh.hp}/${rh.maxHp} HP).`);
+            }]]
+          );
         }
       }
     }
@@ -475,6 +502,18 @@ function drawDungeon() {
       : `${mins}:${String(secs).padStart(2, "0")}`;
     text(`Следующий босс через ${fmt}`, 90, 108);
   }
+  const nowPop = Date.now();
+  dmgPopups = dmgPopups.filter(p => nowPop < p.until);
+  for (const p of dmgPopups) {
+    const prog = 1 - (p.until - nowPop) / 1100;
+    const py = p.y - prog * 24;
+    ctx.font = "700 10px Rubik,sans-serif";
+    ctx.textAlign = "center";
+    const w = ctx.measureText(p.text).width + 8;
+    R("#2b1a0edd", p.x - w / 2, py - 9, w, 12);
+    ctx.fillStyle = p.color || "#ff4d6d";
+    ctx.fillText(p.text, p.x, py);
+  }
   // Кнопка выхода прямо на канвасе (справа внизу)
   R("#2596e8", 138, 194, 38, 18);
   text("Выход", 157, 206);
@@ -554,22 +593,32 @@ function hitBoss() {
     h.kills = (h.kills || 0) + 1;
     h.lvlKills = (h.lvlKills || 0) + 1;
     const loot = rollBossLoot(bLvl);
-    let msg = `🎉 Победа над ${h.boss.name}!\n+${rewardCoins} монет. Следующий босс через 3 часа.`;
+    const defeatedName = h.boss.name;
+    let levelUpText = "";
     if (h.lvlKills >= killsNeeded(h.lvl)) {
       h.lvlKills = 0;
       h.lvl++;
       h.maxHp += 15;
       h.hp = h.maxHp;
-      msg += `\n⭐ Новый уровень: ${h.lvl}!`;
+      levelUpText = `\n⭐ Новый уровень: ${h.lvl}!`;
     }
-    if (loot.length) msg += "\n" + loot.join("\n");
+    const lootText = loot.length ? loot.join("\n") : "Ничего не выпало (пустой дроп).";
+    const summary = `🎉 Победа над ${defeatedName}!\n+${rewardCoins} монет.${levelUpText}\n\n📦 Добыча:\n${lootText}\n\nСледующий босс через 3 часа.`;
     h.boss = null;
     h.dmgAcc = 0;
     h.nextBossAt = Date.now() + BOSS_INTERVAL;
     wave = null;
     h.paid = false;
     send();
-    leaveDungeon(msg);
+    leaveDungeon(`🎉 Победа над ${defeatedName}! Подтверди получение лута.`);
+    openModal(
+      "🏆 Трофеи босса",
+      summary,
+      [["✅ Забрать лут", () => {
+        render();
+        say(`✅ Добыча за ${defeatedName} получена (+${rewardCoins} монет).`);
+      }]]
+    );
   }
   save();
   render();
@@ -1036,7 +1085,7 @@ function drawTown() {
     text("Кузница", 40, 42);
     // лавка с продавщицей
     box("#f3d9a8", 116, 66, 50, 42); for (let y = 74; y < 96; y += 10) { R("#9a5426", 119, y, 44, 2); for (let x = 121; x < 160; x += 9) oval(["#e8263b", "#f08c00", "#55a63a"][(x + y) % 3], x, y - 3, 2.5, 3); }
-    stall(118, 62, "#e8364b"); person(141, 100, "#c0392b", "#8e44ad", true); box("#c4701f", 116, 96, 50, 14);
+    stall(118, 62, "#e8364b"); person(141, 100, "#d95b26", "#8e44ad", true); box("#c4701f", 116, 96, 50, 14);
     for (let k = 0; k < 5; k++) { box("#f3d29a", 119 + k * 9.5, 91, 6, 7); oval("#55c23a", 122 + k * 9.5, 90, 2, 2); }
     text("Семена", 141, 56);
     // столб рейтинга
@@ -1094,8 +1143,8 @@ function drawGirl(c, face) {
   const G = (y0, y1, a, b) => { const g = c.createLinearGradient(0, y0, 0, y1); g.addColorStop(0, a); g.addColorStop(1, b); return g; };
   c.fillStyle = G(0, 360, "#ffe9f0", "#f4b98a"); c.fillRect(0, 0, 300, 360);
   for (let i = 0; i < 26; i++) E(["#ffffff88", "#ffd1dc99", "#fff2a899"][i % 3], (i * 79) % 300, (i * 53) % 360, 5 + i % 4 * 3, 5 + i % 4 * 3);
-  const gold = G(30, 350, "#ffe680", "#d99a2b");
-  P(gold, "M150 34C82 34 66 96 68 150C70 205 40 235 52 285C60 320 38 335 60 352C95 365 120 320 116 270L184 270C180 320 205 365 240 352C262 335 240 320 248 285C260 235 230 205 232 150C234 96 218 34 150 34Z", "#a86f1c");
+  const gold = G(30, 350, "#ff8a4c", "#b83b14");
+  P(gold, "M150 34C82 34 66 96 68 150C70 205 40 235 52 285C60 320 38 335 60 352C95 365 120 320 116 270L184 270C180 320 205 365 240 352C262 335 240 320 248 285C260 235 230 205 232 150C234 96 218 34 150 34Z", "#7a240b");
   P("#ffd9c2", "M134 205L166 205L168 250Q150 266 132 250Z", null);
   P("#ffd9c2", "M70 360C74 290 100 262 134 250Q150 262 166 250C200 262 226 290 230 360Z");
   P(G(280, 360, "#7fc8f8", "#3f7fd0"), "M70 360C74 305 90 280 108 270Q122 308 150 304Q178 308 192 270C210 280 226 305 230 360Z", "#2c5a99");
@@ -1111,15 +1160,15 @@ function drawGirl(c, face) {
       S("#3d1f14", 3.5, `M${x - 16} 147Q${x} 129 ${x + 16} 147`);
       for (const k of [0, 5, 10]) S("#3d1f14", 1.8, `M${x + d * (15 - k / 2)} ${145 - k / 2}L${x + d * (23 - k)} ${141 - k}`);
     }
-    S("#c28a35", 3, `M${x - 14} ${sad && d > 0 ? 124 : sad ? 116 : 122}Q${x} 113 ${x + 14} ${sad && d < 0 ? 124 : sad ? 116 : 122}`);
+    S("#9e3412", 3, `M${x - 14} ${sad && d > 0 ? 124 : sad ? 116 : 122}Q${x} 113 ${x + 14} ${sad && d < 0 ? 124 : sad ? 116 : 122}`);
     E(happy ? "#ff6f9166" : "#ff8fa53d", x + d * 8, 174, 14, 7);
   }
   S("#e0a088", 2, "M149 170Q153 176 147 177");
   if (happy) { P("#a82345", "M132 191Q150 196 168 191Q162 212 150 212Q138 212 132 191Z", "#d6336c"); P("#fff", "M136 193Q150 197 164 193L161 198Q150 201 139 198Z", null); }
   else if (sad) P("#e0607e", "M138 202Q150 190 162 202Q150 198 138 202Z", null);
   else { P("#e8507a", "M134 195Q143 187 150 192Q157 187 166 195Q150 199 134 195Z", null); P("#f4749a", "M134 195Q150 199 166 195Q160 208 150 208Q140 208 134 195Z", null); E("#fff8", 154, 202, 5, 1.8); }
-  P(gold, "M150 46C108 46 90 82 94 160C86 190 98 214 84 240C72 210 82 190 78 160C68 80 100 38 150 36C204 38 232 82 222 160C218 190 228 212 214 240C202 214 214 190 206 160C210 120 202 92 184 80C170 108 132 124 100 122C120 104 142 90 152 68C150 60 150 52 150 46Z", "#a86f1c");
-  for (const d of ["M148 50Q128 92 104 108", "M162 56Q198 78 208 128", "M82 110Q74 170 88 222", "M218 110Q226 170 214 222", "M64 250Q76 300 62 340", "M236 250Q224 300 238 340"]) S("#fff3a8", 2.5, d);
+  P(gold, "M150 46C108 46 90 82 94 160C86 190 98 214 84 240C72 210 82 190 78 160C68 80 100 38 150 36C204 38 232 82 222 160C218 190 228 212 214 240C202 214 214 190 206 160C210 120 202 92 184 80C170 108 132 124 100 122C120 104 142 90 152 68C150 60 150 52 150 46Z", "#7a240b");
+  for (const d of ["M148 50Q128 92 104 108", "M162 56Q198 78 208 128", "M82 110Q74 170 88 222", "M218 110Q226 170 214 222", "M64 250Q76 300 62 340", "M236 250Q224 300 238 340"]) S("#ffb88a", 2.5, d);
   E("#8fe0ff", 93, 182, 3.5, 6); E("#8fe0ff", 207, 182, 3.5, 6);
   for (let i = 0; i < 5; i++) E("#ff8fc0", 202 + 9 * Math.cos(i * 1.26), 76 + 9 * Math.sin(i * 1.26), 7, 7); E("#fff2a8", 202, 76, 5, 5);
 }
@@ -1219,6 +1268,21 @@ function render() {
   $("stats").textContent = `💰 ${s.coins} монет. Крупных ягод: ${s.big}. Рекорд: ${s.best} г. ${water ? "💧 В ведре есть вода." : dig ? "🪏 В руках лопата." : "Ведро пустое."}`;
 }
 function say(t) { $("msg").textContent = t; }
+function openModal(title, body, buttons) {
+  $("modalTitle").textContent = title;
+  $("modalBody").textContent = body;
+  const actions = $("modalActions");
+  actions.replaceChildren(...buttons.map(([label, fn]) => {
+    const b = document.createElement("button");
+    b.textContent = label;
+    b.onclick = () => {
+      $("modal").hidden = true;
+      if (fn) fn();
+    };
+    return b;
+  }));
+  $("modal").hidden = false;
+}
 
 function walk(x, y, doing, work) {
   busy = true; if (work) say("Иду…");
