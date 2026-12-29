@@ -93,11 +93,11 @@ function raining() {
   h = Math.imul(h ^ (h >>> 16), 2246822519) >>> 0;
   return season() === 0 && (h >>> 8) % 100 < 20;
 }
-const TIMES = { radish: 15, sunflower: 30, pumpkin: 60, melon: 120 };
+const TIMES = { radish: 30, sunflower: 60, pumpkin: 240, melon: 480 };
 const grow = b => TIMES[b.crop] ? TIMES[b.crop] * 60000 : GROW;
 const NEEDS = { radish: ["berry", 10, "клубники"], sunflower: ["radish", 10, "редиса"], pumpkin: ["sunflower", 8, "подсолнухов"], melon: ["pumpkin", 6, "тыкв"] };
 const count = () => s.count || (s.count = {});
-const BED = [null, { crop: "berry", w: 50, cost: 100, text: "клубнику от 50 г" }, { crop: "radish", w: 45, cost: 500, text: "редис от 45 г" }, { crop: "pumpkin", w: 9000, cost: 2000, text: "тыкву от 9 кг" }];
+const BED = [null, { crop: "berry", w: 70, cost: 100, text: "клубнику от 70 г" }, { crop: "radish", w: 89, cost: 500, text: "редис от 70% (89+ г)" }, { crop: "pumpkin", w: 9000, cost: 2000, text: "тыкву от 9 кг" }];
 function grew(crop, w) {
   count()[crop] = (count()[crop] || 0) + 1;
   const next = BED[s.beds.length];
@@ -1265,7 +1265,7 @@ function render() {
     for (let i = 0; i < 70; i++) R("#cfe8ff", (i * 41) % 180, (i * 67 + Date.now() / 8) % 220, 1, 5);
   }
   sky(); bubble(); joke();
-  $("stats").textContent = `💰 ${s.coins} монет. Крупных ягод: ${s.big}. Рекорд: ${s.best} г. ${water ? "💧 В ведре есть вода." : dig ? "🪏 В руках лопата." : "Ведро пустое."}`;
+  $("stats").textContent = `💰 ${s.coins} монет. Крупных: ${s.big}. 🏆 Гигантов: ${s.giants || 0}. Рекорд: ${s.best} г. ${water ? "💧 В ведре есть вода." : dig ? "🪏 В руках лопата." : "Ведро пустое."}`;
 }
 function say(t) { $("msg").textContent = t; }
 function openModal(title, body, buttons) {
@@ -1303,10 +1303,10 @@ const SIZE = 8;
 const stock = () => Array.isArray(s.store) ? s.store : (s.store = []);
 const PRICE = { small: 5, big: 10, radish: 30 };
 const EXTRA = {
-  radish: { icon: "🔴", name: "редис", cost: 20, price: 50, color: "#d6246e", w: [15, 120] },
-  sunflower: { icon: "🌻", name: "подсолнух", cost: 60, price: 150, color: "#ffd43b", w: [100, 1200] },
-  pumpkin: { icon: "🎃", name: "тыква", cost: 150, price: 420, color: "#f08c00", w: [3000, 25000] },
-  melon: { icon: "🍉", name: "арбуз", cost: 300, price: 900, color: "#14532d", w: [3000, 25000] },
+  radish: { icon: "🔴", name: "редис", cost: 20, price: 55, color: "#d6246e", w: [15, 120] },
+  sunflower: { icon: "🌻", name: "подсолнух", cost: 30, price: 110, color: "#ffd43b", w: [100, 1200] },
+  pumpkin: { icon: "🎃", name: "тыква", cost: 40, price: 240, color: "#f08c00", w: [3000, 25000] },
+  melon: { icon: "🍉", name: "арбуз", cost: 60, price: 400, color: "#14532d", w: [3000, 25000] },
 };
 
 function randInt(lo, hi) {
@@ -1321,11 +1321,11 @@ function rollRangedWeight(minW, maxW) {
   ];
   const r = Math.random();
   let lo, hi;
-  if (r < 0.88) [lo, hi] = band(0, 0.70);
-  else if (r < 0.96) [lo, hi] = band(0.70, 0.80);
-  else if (r < 0.9925) [lo, hi] = band(0.80, 0.90);
-  else if (r < 0.997) [lo, hi] = band(0.90, 0.95);
-  else if (r < 0.999) [lo, hi] = band(0.95, 0.98);
+  if (r < 0.8795) [lo, hi] = band(0, 0.70);
+  else if (r < 0.9595) [lo, hi] = band(0.70, 0.80);
+  else if (r < 0.992) [lo, hi] = band(0.80, 0.90);
+  else if (r < 0.9965) [lo, hi] = band(0.90, 0.95);
+  else if (r < 0.9985) [lo, hi] = band(0.95, 0.98);
   else if (r < 0.9995) [lo, hi] = band(0.98, 0.99);
   else [lo, hi] = band(0.99, 1.0);
   return randInt(lo, Math.min(maxW, hi));
@@ -1391,16 +1391,33 @@ function harvest(i) {
   const x = EXTRA[b.crop];
   if (x) {
     const g = rollRangedWeight(x.w[0], x.w[1]);
+    const pct = (g - x.w[0]) / (x.w[1] - x.w[0]);
+    let tag = "";
+    if (pct >= 0.99) {
+      s.giants = (s.giants || 0) + 1;
+      tag = " 🏆 ГИГАНТ! (+1 ачивка)";
+    } else if (pct >= 0.80) {
+      s.big = (s.big || 0) + 1;
+      tag = " 🌟 Крупный!";
+    }
     st.push({ k: b.crop, w: g }); showCells(); record(x.name, g);
-    return `${x.icon} ${g} г. Уже на складе.` + grew(b.crop, g);
+    return `${x.icon} ${g} г.${tag} Уже на складе.` + grew(b.crop, g);
   }
   const w = rollBerryWeight();
-  st.push({ k: w >= 40 ? "big" : "small", w }); showCells();
+  const pct = (w - 10) / (100 - 10);
+  let tag = "";
+  if (pct >= 0.99 || w >= 99) {
+    s.giants = (s.giants || 0) + 1;
+    s.kilo = (s.kilo || 0) + 1;
+    tag = " 🏆 ГИГАНТ! (+1 ачивка)";
+  } else if (pct >= 0.80) {
+    s.big = (s.big || 0) + 1;
+    tag = " 🌟 Крупная!";
+  }
+  st.push({ k: pct >= 0.80 ? "big" : "small", w }); showCells();
   s.best = Math.max(s.best, w);
-  if (w >= 40) s.big++;
-  if (w === 100) s.kilo++;
   record("клубника", w);
-  return `🍓 ${w} г. Ягода на складе.` + grew("berry", w);
+  return `🍓 ${w} г.${tag} Ягода на складе.` + grew("berry", w);
 }
 function showCells() {
   const st = stock();
@@ -1665,23 +1682,86 @@ $("rating").onclick = async () => {
   }
   renderRating();
 };
+const SHOP_PAIR_MS = 4 * 60 * 60 * 1000;
+const SHOP_BATCH_MAX = 5;
+const SEED_KEYS = Object.keys(EXTRA);
+const SEED_PAIRS = [
+  ["radish", "sunflower"],
+  ["pumpkin", "melon"],
+  ["radish", "pumpkin"],
+  ["sunflower", "melon"],
+  ["radish", "melon"],
+  ["sunflower", "pumpkin"]
+];
+function shopSlot() {
+  const now = Date.now();
+  const slot = Math.floor(now / SHOP_PAIR_MS);
+  if (!s.shopRotation || s.shopRotation.slot !== slot) {
+    let h = Math.imul(slot ^ 0x9e3779b9, 2654435761) >>> 0;
+    h = Math.imul(h ^ (h >>> 15), 2246822519) >>> 0;
+    const prevPair = s.shopRotation && Array.isArray(s.shopRotation.pair) ? s.shopRotation.pair.join(",") : "";
+    let idx = h % SEED_PAIRS.length;
+    if (SEED_PAIRS[idx].join(",") === prevPair) idx = (idx + 1) % SEED_PAIRS.length;
+    const pair = SEED_PAIRS[idx].slice();
+    const qty = {};
+    for (const k of SEED_KEYS) {
+      if (pair.includes(k)) {
+        const r = ((h >>> (SEED_KEYS.indexOf(k) * 3)) ^ (slot * 17)) & 255;
+        qty[k] = 1 + (r % SHOP_BATCH_MAX);
+      } else {
+        qty[k] = 0;
+      }
+    }
+    s.shopRotation = { slot, pair, qty };
+    save();
+  }
+  const leftMs = Math.max(0, (slot + 1) * SHOP_PAIR_MS - now);
+  return { slot, pair: s.shopRotation.pair, qty: s.shopRotation.qty, leftMs };
+}
+function fmtLeft(ms) {
+  const totalSec = Math.ceil(ms / 1000);
+  const h = Math.floor(totalSec / 3600);
+  const m = Math.floor((totalSec % 3600) / 60);
+  return `${h}ч ${String(m).padStart(2, "0")}м`;
+}
 function showShop() {
-  const items = Object.entries(EXTRA).map(([k, x]) => {
+  const rot = shopSlot();
+  const header = document.createElement("p");
+  const pairNames = rot.pair.map(k => `${EXTRA[k].icon} ${EXTRA[k].name}`).join(" + ");
+  header.textContent = `🌱 Витрина пары: ${pairNames} (смена через ${fmtLeft(rot.leftMs)}, лимит до ${SHOP_BATCH_MAX} шт. за окно)`;
+  const items = rot.pair.map(k => {
+    const x = EXTRA[k];
+    const leftInWindow = Math.max(0, rot.qty[k] || 0);
     const b = document.createElement("button");
-    b.textContent = `${x.icon} ${x.name}: ${x.cost} монет (есть ${seeds()[k] || 0})`;
+    b.textContent = `${x.icon} ${x.name}: ${x.cost} монет (в лавке ${leftInWindow}/${SHOP_BATCH_MAX}, у тебя ${seeds()[k] || 0})`;
     const [from, n, what] = NEEDS[k], have = count()[from] || 0;
-    if (have < n) { b.textContent = `🔒 ${x.name}: собери ${what} ${have}/${n}`; b.disabled = true; }
+    if (have < n) {
+      b.textContent = `🔒 ${x.name}: собери ${what} ${have}/${n}`;
+      b.disabled = true;
+    } else if (leftInWindow <= 0) {
+      b.textContent = `${x.icon} ${x.name}: раскуплено (ждём смену пары)`;
+      b.disabled = true;
+    }
     b.onclick = () => {
-      if (s.coins < x.cost) return say("Не хватает монет.");
-      s.coins -= x.cost; seeds()[k] = (seeds()[k] || 0) + 1; known()[k] = true;
-      say(`Куплены семена: ${x.name}. Выбери их кнопкой «Сажаю».`); save(); showShop(); label(); render();
+      const cur = shopSlot();
+      const avail = Math.max(0, cur.qty[k] || 0);
+      if (avail <= 0) return say("В этом окне семена закончились.");
+      const buyCount = Math.min(SHOP_BATCH_MAX, avail);
+      const totalCost = x.cost * buyCount;
+      if (s.coins < totalCost) return say(`Нужно ${totalCost} монет за ${buyCount} шт. (у тебя ${s.coins}).`);
+      s.coins -= totalCost;
+      cur.qty[k] = avail - buyCount;
+      seeds()[k] = (seeds()[k] || 0) + buyCount;
+      known()[k] = true;
+      say(`Куплено ${buyCount} шт.: ${x.icon} ${x.name} за ${totalCost} монет. Выбери их кнопкой «Сажаю».`);
+      save(); showShop(); label(); render();
     };
     return b;
   });
   const close = document.createElement("button");
   close.textContent = "✖ Закрыть магазин";
   close.onclick = () => { $("shop").hidden = true; };
-  $("shop").replaceChildren(...items, close);
+  $("shop").replaceChildren(header, ...items, close);
   $("shop").hidden = false;
 }
 $("shopbtn").onclick = () => { if ($("shop").hidden) showShop(); else $("shop").hidden = true; };
