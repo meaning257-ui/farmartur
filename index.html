@@ -44,6 +44,8 @@ button:disabled{opacity:.55}
 #modalActions{display:flex;flex-wrap:wrap;gap:8px;justify-content:center}
 #modalActions button{min-width:140px}
 #stage{position:relative}
+.sync{margin:-12px 16px 16px;text-align:center;font-size:12px;font-weight:700;color:#24400f}
+#modalBox .sync{margin:12px 0 0;color:#8c5226}
 button#music{position:absolute;top:6px;right:6px;z-index:5;width:38px;height:38px;padding:0;border-radius:50%;font-size:18px}
 </style>
 </head>
@@ -70,12 +72,14 @@ button#music{position:absolute;top:6px;right:6px;z-index:5;width:38px;height:38p
   </nav>
   <div id="top" hidden></div>
   <p id="stats"></p>
+  <p class="sync"></p>
 </div>
 <div id="modal" hidden>
   <div id="modalBox">
     <div id="modalTitle"></div>
     <div id="modalBody"></div>
     <div id="modalActions"></div>
+    <p class="sync"></p>
   </div>
 </div>
 <script>
@@ -110,16 +114,86 @@ function grew(crop, w) {
 }
 const ripe = b => b && b.watered && Date.now() >= b.watered + grow(b);
 
-function save() {
-  s.t = Date.now();
-  const text = JSON.stringify(s);
-  try { localStorage.setItem("farm2", text); } catch (e) {}
-  if (!cloud) return;
-  const parts = text.match(/[\s\S]{1,4000}/g);
-  if (parts.length === 1) return void cloud.setItem("farm2", text);
-  parts.forEach((p, i) => cloud.setItem("farm2_" + i, p));
-  cloud.setItem("farm2", "#" + parts.length);
+// ---------- Сохранение ----------
+// Телефон: сразу при каждом действии. Облако Telegram: по одной записи за раз, с проверкой и повтором.
+// Писать может только последнее открытое окно (ключ farm2_owner), старое окно не затрёт прогресс.
+const SID = Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+const ls = {
+  get(k) { try { return localStorage.getItem(k); } catch (e) { return null; } },
+  set(k, v) { try { localStorage.setItem(k, v); } catch (e) {} }
+};
+let loaded = false, frozen = false, claimed = false, cloudOn = !!cloud, sending = false, dirty = false, urgent = false, saveTimer = 0, slot = "a";
+// Вызов облака с ожиданием ответа: ошибка или 8 секунд тишины считаются неудачей
+const cloudCall = (method, ...args) => new Promise((ok, fail) => {
+  const timer = setTimeout(() => fail(new Error("timeout")), 8000);
+  try { cloud[method](...args, (err, res) => { clearTimeout(timer); err ? fail(err) : ok(res); }); }
+  catch (e) { clearTimeout(timer); fail(e); }
+});
+function syncNote(t) { document.querySelectorAll(".sync").forEach(el => { el.textContent = t; }); }
+function closeGuard(on) {
+  if (!tg || !tg.isVersionAtLeast("6.2")) return;
+  try { on ? tg.enableClosingConfirmation() : tg.disableClosingConfirmation(); } catch (e) {}
 }
+function save(lazy) {
+  if (!loaded || frozen) return;
+  const owner = ls.get("farm2_owner");
+  if (owner && owner !== SID) return freeze();
+  s.t = Date.now(); s.sid = SID;
+  ls.set("farm2", JSON.stringify(s));
+  if (!cloudOn) return syncNote(cloud ? "⚠️ Сохранено только на этом устройстве" : "💾 Сохранено на устройстве");
+  dirty = true;
+  if (lazy !== true) { urgent = true; closeGuard(true); syncNote("⏳ Сохраняю…"); }
+  plan(lazy === true ? 3000 : 0);
+}
+let planAt = 0;
+function plan(ms) {
+  const when = Date.now() + ms;
+  if (saveTimer && planAt <= when) return;
+  clearTimeout(saveTimer); planAt = when;
+  saveTimer = setTimeout(flush, ms);
+}
+async function flush() {
+  clearTimeout(saveTimer); saveTimer = 0;
+  if (sending || !dirty || !loaded || frozen || !cloudOn) return;
+  sending = true; dirty = false;
+  const wasUrgent = urgent; urgent = false;
+  try {
+    if (!claimed) { await cloudCall("setItem", "farm2_owner", SID); claimed = true; }
+    else if (!(await stillOwner())) return;
+    const at = s.t, text = JSON.stringify(s), parts = text.match(/[\s\S]{1,2000}/g);
+    if (parts.length === 1) await cloudCall("setItem", "farm2", text);
+    else {
+      // Части пишем в свободный набор ключей, а указатель меняем последним: сбой не портит прошлую запись
+      const free = slot === "a" ? "b" : "a";
+      await Promise.all(parts.map((p, i) => cloudCall("setItem", `farm2${free}_${i}`, p)));
+      await cloudCall("setItem", "farm2", `@${free}:${parts.length}`);
+      slot = free;
+    }
+    ls.set("farm2_synced", String(at));
+    if (!urgent) { closeGuard(false); syncNote("☁️ Сохранено"); }
+  } catch (e) {
+    dirty = true; urgent = urgent || wasUrgent;
+    syncNote("⚠️ Нет связи с облаком, пробую ещё раз. Не закрывай игру.");
+    plan(3000);
+  } finally {
+    sending = false;
+    if (dirty && !saveTimer && !frozen) plan(urgent ? 0 : 3000);
+  }
+}
+async function stillOwner() {
+  const owner = await cloudCall("getItem", "farm2_owner");
+  if (!owner || owner === SID) return true;
+  freeze(); return false;
+}
+function freeze() {
+  if (frozen) return;
+  frozen = true; closeGuard(false); clearTimeout(saveTimer);
+  openModal("📱 Игра открыта в другом окне", "Чтобы прогресс не потерялся, это окно остановлено.", [["🔄 Продолжить здесь", () => location.reload()]]);
+}
+const checkOwner = () => { if (loaded && cloudOn && claimed && !frozen && !sending) stillOwner().catch(() => {}); };
+document.addEventListener("visibilitychange", () => { if (document.hidden) flush(); else checkOwner(); });
+window.addEventListener("pagehide", () => { flush(); });
+setInterval(() => { if (!document.hidden) checkOwner(); }, 30000);
 const ctx = $("scene").getContext("2d");
 ctx.scale(3, 3);
 const R = (c, x, y, w, h) => { ctx.fillStyle = c; ctx.fillRect(x, y, w, h); };
@@ -581,6 +655,7 @@ function hitBoss() {
     h.nextBossAt = Date.now() + BOSS_INTERVAL;
     wave = null;
     h.paid = false;
+    save(); // победа и лут записываются сразу, ещё до окна с трофеями
     send();
     leaveDungeon(`🎉 Победа над ${defeatedName}! Подтверди получение лута.`);
     openModal(
@@ -591,8 +666,9 @@ function hitBoss() {
         say(`✅ Добыча за ${defeatedName} получена (+${rewardCoins} монет).`);
       }]]
     );
+    return;
   }
-  save();
+  save(true); // обычный удар: в телефон сразу, в облако раз в 3 секунды
   render();
 }
 
@@ -1209,6 +1285,167 @@ function girlSprite(x, y) {
   fbox("#8e44ad", -1.5, 0, 3, 7); oval("#f7c79c", 0, 8.5, 1.8, 2);
   ctx.restore();
 }
+// ---------- Базар ----------
+const FLAGS = ["#e8364b", "#ffd43b", "#2596e8", "#55a63a", "#8e6cff"];
+// Гирлянда: провисает между двумя точками; ночью флажки сменяются огоньками
+function garland(x1, y1, x2, y2, n, size) {
+  const at = k => [x1 + (x2 - x1) * k, y1 + (y2 - y1) * k + Math.sin(k * Math.PI) * size * 2];
+  ctx.beginPath(); for (let i = 0; i <= 12; i++) { const [x, y] = at(i / 12); i ? ctx.lineTo(x, y) : ctx.moveTo(x, y); }
+  ctx.strokeStyle = "#5b3a20"; ctx.lineWidth = .5; ctx.stroke();
+  for (let i = 0; i < n; i++) {
+    const [x, y] = at((i + .5) / n), sway = Math.sin(Date.now() / 400 + i) * size * .15;
+    if (dark()) { oval("#ffd43b44", x, y + 1, size, size); oval(i % 2 ? "#ffe566" : "#ffb347", x, y + 1, size * .4, size * .45); }
+    else { ctx.beginPath(); ctx.moveTo(x - size / 2, y); ctx.lineTo(x + size / 2, y); ctx.lineTo(x + sway, y + size * 1.2); ctx.closePath(); ctx.fillStyle = FLAGS[i % 5]; ctx.fill(); }
+  }
+}
+function tentFar(x, y, w, color) {
+  const h = w * .62;
+  oval("#0003", x, y + .5, w * .6, 1.4);
+  fbox("#7a4a26", x - w * .42, y - h, w * .84, h);
+  R(dark() ? "#ffcf6b" : "#4a2c18", x - w * .32, y - h * .82, w * .64, h * .45);
+  oval("#f2b98a", x, y - h * .5, 1.1, 1.3); R(color, x - 1.3, y - h * .42, 2.6, 2);
+  fbox("#c4853c", x - w * .47, y - h * .36, w * .94, h * .36);
+  for (let k = 0; k < 4; k++) oval(["#e8263b", "#f08c00", "#ffd43b", "#3c8f3a"][(k + Math.round(x)) % 4], x - w * .32 + k * w * .21, y - h * .4, 1, .9);
+  const top = y - h - w * .42, base = y - h * .88;
+  fine(color, [[x - w * .3, top], [x + w * .3, top], [x + w * .58, base], [x - w * .58, base]]);
+  for (const k of [-.36, .02]) { ctx.beginPath(); ctx.moveTo(x + w * k * .55, top + .3); ctx.lineTo(x + w * (k * .55 + .12), top + .3); ctx.lineTo(x + w * (k + .24), base - .2); ctx.lineTo(x + w * k, base - .2); ctx.closePath(); ctx.fillStyle = "#fff3cf"; ctx.fill(); }
+  for (let k = 0; k < 5; k++) oval(k % 2 ? "#fff3cf" : color, x - w * .46 + k * w * .23, base, w * .115, 1.1);
+}
+function tinyPerson(x, y, dress, hair) {
+  const hop = Math.abs(Math.sin(Date.now() / 160 + x)) * .5;
+  oval("#0003", x, y, 1.6, .5); R("#3a2413", x - 1, y - 1.6, .8, 1.6); R("#3a2413", x + .3, y - 1.6, .8, 1.6);
+  fine(dress, [[x - 1.2, y - 4.6 - hop], [x + 1.2, y - 4.6 - hop], [x + 1.6, y - 1.4 - hop], [x - 1.6, y - 1.4 - hop]]);
+  oval("#f2b98a", x, y - 5.7 - hop, 1.2, 1.3); oval(hair, x, y - 6.5 - hop, 1.3, .8);
+}
+// Вид издалека: ворота, ряды шатров, толпа, дымок от жаровни
+function bazaarFar(t) {
+  oval("#7dbb58", 90, 52, 47, 34); oval("#57a532", 90, 58, 44, 34); oval("#6fb844", 90, 62, 38, 34);
+  shape("#cdb188", [[76, 58], [104, 58], [114, 104], [66, 104]]); R("#cdb188", 66, 100, 49, 6);
+  fine("#d9bd92", [[86, 24], [94, 24], [107, 60], [73, 60]]);
+  for (const [x, y, w, h] of [[56, 28, 8, 8], [116, 28, 8, 8]]) { fbox("#f0dcb4", x, y - h + 4, w, h); fine("#a8452f", [[x - 1.5, y - h + 4], [x + w / 2, y - h - 1.5], [x + w + 1.5, y - h + 4]]); R(dark() ? "#ffe566" : "#5b8fb0", x + w / 2 - 1, y - h + 6.5, 2, 2.5); }
+  for (let k = 0; k < 3; k++) { const p = (t / 3 + k / 3) % 1; oval("#ffffff" + ["66", "44", "33"][k], 106 + Math.sin(t + k) * 1.5, 19 - p * 12, 1.5 + p * 2, 1.2 + p * 1.6); }
+  garland(68, 17, 90, 10, 6, 2.2); garland(90, 10, 112, 17, 6, 2.2); R("#6b3f1d", 89.6, 9, .9, 15);
+  [[78, 27, "#8e6cff"], [102, 27, "#00a878"]].forEach(([x, y, c]) => tentFar(x, y, 11, c));
+  for (let k = 0; k < 4; k++) { const p = (t / 22 + k / 4) % 1, d = k % 2 ? p : 1 - p; tinyPerson(85 + k * 3 + Math.sin(t + k), 29 + d * 9, FLAGS[k], ["#6b3f1d", "#2b1a0e", "#c9702a", "#d9b45a"][k]); }
+  [[73, 40, "#e8364b"], [107, 40, "#2596e8"]].forEach(([x, y, c]) => tentFar(x, y, 14, c));
+  // ворота с вывеской
+  for (const x of [77, 100]) { fbox("#8c5226", x, 46, 3, 14); fbox("#6b3f1d", x - 1, 58, 5, 3); }
+  fine("#c4701f", [[74, 43], [90, 39.5], [106, 43], [106, 50.5], [74, 50.5]]);
+  for (const x of [75, 105]) oval(dark() ? "#ffe566" : "#f2c14e", x, 42, 1.6, 1.6);
+  ctx.font = "700 7px Rubik,sans-serif"; ctx.textAlign = "center"; ctx.fillStyle = "#fff3cf"; ctx.fillText("Базар", 90, 49);
+  tinyPerson(86, 60, "#d970b0", "#6b3f1d"); tinyPerson(94, 58 + Math.sin(t) * .6, "#4b86d6", "#2b1a0e");
+}
+// Товар: рисуем то, что на рынке и правда продаётся
+const GOODS = {
+  berry(x, y) { fine("#e8263b", [[x - 2.2, y - 1.6], [x, y - 2.4], [x + 2.2, y - 1.6], [x + 1.5, y + 1], [x, y + 2.4], [x - 1.5, y + 1]]); R("#3c8f3a", x - 1.5, y - 2.8, 3, 1); R("#ffe066", x - .9, y - .6, .5, .6); R("#ffe066", x + .5, y + .3, .5, .6); },
+  radish(x, y) { R("#3c8f3a", x - 1.2, y - 4.6, .8, 3.2); R("#55c23a", x + .3, y - 5, .8, 3.4); oval(INK, x, y, 2.3, 2.3); oval("#d6246e", x, y, 1.9, 1.9); oval("#ff8fc0", x - .6, y - .7, .6, .5); R("#fff", x - .3, y + 1.8, .6, 1.4); },
+  sunflower(x, y) { R("#3c8f3a", x - .4, y, .9, 6); for (let k = 0; k < 8; k++) oval(k % 2 ? "#ffd43b" : "#f5b700", x + 2.2 * Math.cos(k * .785), y + 2.2 * Math.sin(k * .785), 1.2, 1.2); oval("#6b3f1d", x, y, 1.6, 1.6); },
+  pumpkin(x, y) { oval(INK, x, y, 4.4, 3.5); oval("#f08c00", x, y, 4, 3.1); oval("#ffab3d", x - 1.6, y, 1, 2.6); oval("#d97400", x + 1.6, y, .8, 2.7); R("#3c6b2a", x - .6, y - 4.4, 1.3, 1.8); },
+  melon(x, y) { oval(INK, x, y, 4.6, 3.5); oval("#2f8a3a", x, y, 4.2, 3.1); for (const k of [-2.3, 0, 2.3]) oval("#14532d", x + k, y, .6, 2.7 - Math.abs(k) * .3); },
+  slice(x, y) { fine("#2f8a3a", [[x - 4, y - 1.5], [x + 4, y - 1.5], [x + 2.4, y + 1.6], [x, y + 2.5], [x - 2.4, y + 1.6]]); fine("#ff5468", [[x - 3.2, y - 1.5], [x + 3.2, y - 1.5], [x + 1.6, y + 1], [x, y + 1.6], [x - 1.6, y + 1]]); for (const k of [-1.3, .2, 1.5]) R("#2b1a0e", x + k, y - .7, .5, .8); }
+};
+function crate(x, y, w) { fbox("#d9a765", x, y, w, 6.5); R("#a8712f", x + .4, y + 2, w - .8, .6); R("#a8712f", x + .4, y + 4.2, w - .8, .6); R("#8c5226", x + 1, y + .4, .8, 5.8); R("#8c5226", x + w - 1.8, y + .4, .8, 5.8); }
+function barrel(x, y) { oval("#0003", x, y + .5, 6, 1.8); fine("#9a5f2c", [[x - 4, y - 11], [x + 4, y - 11], [x + 5.2, y - 5.5], [x + 4, y], [x - 4, y], [x - 5.2, y - 5.5]]); R("#5b5b63", x - 4.6, y - 9, 9.2, 1.2); R("#5b5b63", x - 4.6, y - 3, 9.2, 1.2); R("#7a4820", x - 1.6, y - 10.6, .5, 10); R("#7a4820", x + 1.6, y - 10.6, .5, 10); }
+function sword(x, y, blade, guard) { fine(blade, [[x, y - 14], [x + 1.4, y - 11.5], [x + 1.2, y], [x - 1.2, y], [x - 1.4, y - 11.5]]); R("#fff8", x - .8, y - 11, .6, 10); fbox(guard, x - 3, y, 6, 1.4); fbox("#6b3f1d", x - .7, y + 1.4, 1.4, 3.4); }
+// Продавец за прилавком. y: уровень прилавка
+function merchant(x, y, m, i) {
+  const now = Date.now(), blink = (now + i * 700) % 3800 < 140, by = Math.sin(now / 500 + i) * .5, wave = Math.sin(now / 260 + i);
+  ctx.save(); ctx.translate(x, y + by);
+  if (m.woman) fine(m.hair, [[-5.5, -18], [-3, -22], [3, -22], [5.5, -18], [6, -8], [-6, -8]]);
+  fine(m.dress, [[-5, -10], [5, -10], [7, 2], [-7, 2]]);
+  fine(m.apron, [[-3, -8], [3, -8], [4, 2], [-4, 2]]);
+  R("#e0a27c", -1.4, -11.5, 2.8, 2.4);
+  fine(m.skin, [[-4, -18], [0, -20], [4, -18], [3.8, -13.5], [1.8, -11], [-1.8, -11], [-3.8, -13.5]]);
+  for (const d of [-1.8, 1.8]) { if (blink) R(INK, d - .9, -15.4, 1.8, .5); else { oval("#fff", d, -15.4, 1, 1); oval("#2b1a0e", d, -15.3, .55, .65); } oval("#ff7a6655", d * 1.5, -13.4, .9, .6); }
+  R("#b0483a", -1.1, -12.6, 2.2, .6);
+  if (m.beard) fine(m.hair, [[-3.9, -14], [-1.6, -13.3], [1.6, -13.3], [3.9, -14], [2.6, -9.5], [0, -7.8], [-2.6, -9.5]]);
+  if (m.hat === "straw") { fine("#e9c25a", [[-7, -18], [7, -18], [5.6, -19.6], [-5.6, -19.6]]); fbox("#d4a83b", -3.4, -22.6, 6.8, 3.4); R(m.dress, -3.4, -20, 6.8, 1); }
+  else if (m.hat === "scarf") { fine(m.apron, [[-4.8, -16.5], [-3.6, -20.6], [0, -21.8], [3.6, -20.6], [4.8, -16.5], [2.4, -18.6], [-2.4, -18.6]]); for (const d of [-2.4, 0, 2.4]) oval("#e8364b", d, -19.9, .5, .5); }
+  else if (m.hat === "cap") { fine("#4a4a55", [[-4.4, -17.6], [-3.6, -21.4], [3.6, -21.4], [4.4, -17.6]]); R("#2b2b33", -5, -18.2, 10, 1.2); }
+  else fine(m.hair, [[-4.4, -16], [-3.8, -20.4], [0, -21.6], [3.8, -20.4], [4.4, -16], [1.5, -18.4], [-2.5, -18]]);
+  fbox(m.dress, -8, -9.5, 3, 7.5); oval(m.skin, -6.5, -1.4, 1.5, 1.4);
+  ctx.translate(6, -8.5); ctx.rotate(-2.2 + wave * .3); fbox(m.dress, -1.4, 0, 2.8, 6.5); oval(m.skin, 0, 7.6, 1.5, 1.6);
+  ctx.restore();
+}
+const STALLS = [
+  { x: 4, y: 56, c: "#e8364b", good: "berry", m: { woman: true, hair: "#8c4a20", dress: "#c9334a", apron: "#fff3cf", skin: "#f7c79c", hat: "scarf" } },
+  { x: 65, y: 52, c: "#3d5a80", good: "weapon", m: { beard: true, hair: "#4a2a14", dress: "#5b5b66", apron: "#7a4a26", skin: "#e0a27c", hat: "cap" } },
+  { x: 126, y: 56, c: "#f59f00", good: "sunflower", m: { woman: true, hair: "#e0b050", dress: "#3f8f4f", apron: "#fff3cf", skin: "#ffd9c2", hat: "straw" } },
+  { x: 29, y: 122, c: "#d6246e", good: "radish", m: { hair: "#c9c4b8", beard: true, dress: "#6a4fa0", apron: "#e8dcc0", skin: "#f0bd96", hat: "straw" } },
+  { x: 101, y: 122, c: "#2f9e58", good: "pumpkin", m: { hair: "#2b1a0e", dress: "#d9742c", apron: "#fff3cf", skin: "#c98d62" } }
+];
+function stallNear(st, i) {
+  const { x, y, c, good } = st, w = 50, top = y + 32;
+  oval("#0003", x + w / 2, y + 48, 29, 4);
+  // задняя стенка, полка и продавец
+  fbox("#6e4322", x + 3, y + 8, w - 6, 30); for (let k = 0; k < 6; k++) R("#5a3519", x + 9 + k * 7, y + 9, .6, 28);
+  if (dark()) { oval("#ffcf6b33", x + w / 2, y + 22, 21, 13); }
+  if (good === "weapon") { sword(x + 9, y + 26, "#cfd8e3", "#f2c14e"); sword(x + 15, y + 26, "#74b9ff", "#8d8d95"); fine("#8d3b2b", [[x + 36, y + 13], [x + 45, y + 13], [x + 45, y + 21], [x + 40.5, y + 27], [x + 36, y + 21]]); oval("#f2c14e", x + 40.5, y + 18.5, 2, 2); }
+  else { for (const sx of [x + 5, x + w - 15]) { fbox("#a8712f", sx, y + 22, 10, 1.4); for (let k = 0; k < 3; k++) { fbox(["#fff3cf", "#bfe6f5", "#ffd6a0"][(k + i) % 3], sx + .8 + k * 3.1, y + 17.6, 2.3, 4.4); R(c, sx + .8 + k * 3.1, y + 19, 2.3, 1.2); } } }
+  merchant(x + w / 2, top + 1, st.m, i);
+  // стойки
+  for (const px of [x + 1, x + w - 4]) { fbox("#9a5426", px, y + 6, 3, 41); R("#c4853c", px + .6, y + 7, .7, 39); }
+  // прилавок с тканью
+  fbox("#b9742f", x + 1, top + 4, w - 2, 12); for (let k = 1; k < 6; k++) R("#99591f", x + 1 + k * 8, top + 4.5, .6, 11);
+  fbox("#d9964a", x - 1, top + 2, w + 2, 3);
+  fine(c, [[x + 15, top + 5], [x + 35, top + 5], [x + 35, top + 11], [x + 30, top + 13.5], [x + 25, top + 11], [x + 20, top + 13.5], [x + 15, top + 11]]);
+  // товар на прилавке
+  const put = GOODS[good];
+  if (good === "berry" || good === "radish") for (const k of [0, 1]) { const cx = x + 1.5 + k * 32; for (let j = 0; j < 3; j++) put(cx + 3.2 + j * 4.2, top - 4.5); crate(cx, top - 4, 15); for (let j = 0; j < 3; j++) put(cx + 3.2 + j * 4.2, top - 3.4); }
+  if (good === "sunflower") for (const k of [0, 1]) { const cx = x + 8 + k * 34; for (const [a, b] of [[-3.5, -8], [3.5, -8], [0, -11], [0, -6]]) put(cx + a, top + b); fine("#7f97a8", [[cx - 5, top - 4], [cx + 5, top - 4], [cx + 3.8, top + 2], [cx - 3.8, top + 2]]); R("#b9ccd8", cx - 4, top - 3, 8, .8); }
+  if (good === "pumpkin") { put(x + 6, top - 1.4); put(x + 13.5, top - 1.4); put(x + 9.8, top - 6.6); GOODS.melon(x + 37, top - 1.4); GOODS.melon(x + 44.5, top - 1.4); GOODS.slice(x + 41, top - 6.4); }
+  if (good === "weapon") { ctx.save(); ctx.translate(x + 9, top + .5); ctx.rotate(Math.PI / 2); sword(0, 6, "#ffeaa7", "#c0392b"); ctx.restore(); fbox("#f3e2b8", x + 35, top - 2, 9, 4); oval("#d9c08a", x + 35, top, 1.2, 2); oval("#d9c08a", x + 44, top, 1.2, 2); R("#e8364b", x + 38.8, top - 2, 1.4, 4); }
+  // навес
+  const tw = w / 6;
+  fine(c, [[x + 5, y - 7], [x + w - 5, y - 7], [x + w + 3, y + 7], [x - 3, y + 7]]);
+  for (let k = 0; k < 6; k += 1) if (k % 2) { const a = k / 6, b = (k + 1) / 6, up = q => x + 5 + (w - 10) * q, dn = q => x - 3 + (w + 6) * q; ctx.beginPath(); ctx.moveTo(up(a), y - 6.7); ctx.lineTo(up(b), y - 6.7); ctx.lineTo(dn(b), y + 6.8); ctx.lineTo(dn(a), y + 6.8); ctx.closePath(); ctx.fillStyle = "#fff3cf"; ctx.fill(); }
+  R("#0002", x - 2, y + 4.6, w + 4, 2.4); R("#fff5", x + 6, y - 6, w - 12, 1);
+  for (let k = 0; k < 6; k++) { const bx = x - 3 + (w + 6) * (k + .5) / 6; ctx.beginPath(); ctx.arc(bx, y + 7, (w + 6) / 12, 0, Math.PI); ctx.closePath(); ctx.fillStyle = k % 2 ? "#fff3cf" : c; ctx.fill(); ctx.strokeStyle = INK; ctx.lineWidth = .45; ctx.stroke(); }
+  // круглая вывеска
+  oval(INK, x + w / 2, y - 7, 6.6, 6.6); oval("#fff3cf", x + w / 2, y - 7, 6, 6);
+  if (good === "weapon") { ctx.save(); ctx.translate(x + w / 2, y - 7); ctx.scale(.55, .55); for (const a of [-.7, .7]) { ctx.save(); ctx.rotate(a); sword(0, 4, "#cfd8e3", "#f2c14e"); ctx.restore(); } ctx.restore(); }
+  else put(x + w / 2, y - (good === "sunflower" ? 8 : good === "radish" ? 6 : 7));
+}
+function shopper(x, y, dir, dress, hair, basket) {
+  const p = Date.now() / 150 + y, step = Math.sin(p) * 1.8, up = Math.abs(Math.cos(p)) * .6;
+  ctx.save(); ctx.translate(x, y); oval("#0003", 0, .5, 6, 1.8); ctx.scale(dir, 1);
+  fbox("#3a2a20", -3 + step, -5, 2.6, 5); fbox("#3a2a20", .6 - step, -5, 2.6, 5);
+  ctx.translate(0, -up);
+  fine(dress, [[-4, -15], [4, -15], [5, -4], [-5, -4]]);
+  fbox("#f2b98a", -3.4, -22, 6.8, 7); fine(hair, [[-4.2, -17], [-4, -22.5], [0, -24], [4, -22.5], [3.6, -20.6], [-1.4, -20.4], [-2.2, -16.5]]);
+  R(INK, 1.6, -19.6, .9, 1.3); R("#c0392b", 1.6, -16.8, 1.6, .5);
+  fbox(dress, -.8, -14 + step * .2, 2.8, 7); oval("#f2b98a", .7, -6.2, 1.3, 1.3);
+  if (basket) { ctx.strokeStyle = "#6b3f1d"; ctx.lineWidth = .7; ctx.beginPath(); ctx.arc(2, -4.5, 2.8, Math.PI, 0); ctx.stroke(); oval("#e8263b", .8, -4.8, 1.3, 1.2); oval("#ffd43b", 3, -4.8, 1.3, 1.2); fine("#c4853c", [[-1.6, -4.5], [5.6, -4.5], [4.6, -.8], [-.6, -.8]]); }
+  ctx.restore();
+}
+function bazaarNear(t) {
+  // дома за площадью
+  [[0, 24, "#f0dcb4", "#a8452f"], [24, 20, "#e6c9a0", "#8a4a2c"], [46, 26, "#dfe3d0", "#a8452f"], [110, 26, "#f0dcb4", "#8a4a2c"], [134, 20, "#dcd2e0", "#a8452f"], [156, 25, "#e6c9a0", "#8a4a2c"]].forEach(([x, w, c, roof], i) => {
+    const y = 24 + (i * 5) % 9; fbox(c, x, y, w, 40); fine(roof, [[x - 2, y], [x + w / 2, y - 11], [x + w + 2, y]]);
+    for (const k of [.22, .62]) { fbox(dark() ? "#ffe566" : "#6fa8c9", x + w * k, y + 5, 4, 5); R("#fff3cf", x + w * k + 1.8, y + 5, .5, 5); }
+  });
+  // башня с часами по центру
+  fbox("#cbb591", 80, 12, 20, 44); fine("#4f6d8a", [[77, 12], [90, -2], [103, 12]]); oval(INK, 90, 22, 6.4, 6.4); oval("#fff8e0", 90, 22, 5.7, 5.7);
+  const h = hour(), min = new Date().getMinutes(); ctx.strokeStyle = INK; ctx.lineCap = "round";
+  for (const [a, len, lw] of [[(h % 12 + min / 60) / 12, 3, 1.1], [min / 60, 4.4, .7]]) { ctx.lineWidth = lw; ctx.beginPath(); ctx.moveTo(90, 22); ctx.lineTo(90 + Math.sin(a * 2 * Math.PI) * len, 22 - Math.cos(a * 2 * Math.PI) * len); ctx.stroke(); }
+  // площадь: брусчатка рядами
+  R("#c9ad84", 0, 56, 180, 164);
+  for (let r = 0; r < 24; r++) for (let k = -1; k < 14; k++) { const c = ["#d6bd96", "#c0a277", "#cdb38b", "#b89a70"][(r * 5 + k * 3 + 12) % 4]; R(c, k * 14 + (r % 2) * 7, 57 + r * 7, 13, 6); }
+  R("#0001", 0, 56, 180, 6);
+  garland(-2, 30, 80, 26, 13, 3.6); garland(100, 26, 182, 30, 13, 3.6);
+  STALLS.slice(0, 3).forEach(stallNear);
+  // покупатели гуляют между рядами
+  [["#4b86d6", "#6b3f1d", true, 19, 1], ["#c9507a", "#c9702a", true, 24, -1], ["#5f8f3f", "#2b1a0e", false, 31, 1]].forEach(([d, hair, bag, time, dir], i) => { const p = (t / time + i * .37) % 1; shopper(-10 + (dir > 0 ? p : 1 - p) * 200, 111 + i * 1.6, dir, d, hair, bag); });
+  STALLS.slice(3).forEach((st, i) => stallNear(st, i + 3));
+  // бочки, ящики, тележка, кот и голуби
+  barrel(88, 170); GOODS.melon(88, 157.5); crate(8, 163, 14); for (let k = 0; k < 3; k++) GOODS.berry(11 + k * 4, 161.8);
+  crate(158, 164, 15); GOODS.pumpkin(165.5, 161.5);
+  oval("#0003", 150, 203, 17, 3); fine("#b9742f", [[134, 187], [166, 187], [162, 197], [138, 197]]); R("#8c5226", 136, 191.5, 28, .8); fbox("#8c5226", 165, 187, 11, 1.8);
+  GOODS.pumpkin(142, 185); GOODS.pumpkin(150, 184.5); GOODS.melon(158, 185); oval(INK, 150, 199, 5.4, 5.4); oval("#9a5f2c", 150, 199, 4.4, 4.4); R(INK, 149.6, 194.8, .8, 8.4); R(INK, 145.8, 198.6, 8.4, .8); oval("#5b5b63", 150, 199, 1.2, 1.2);
+  const tail = Math.sin(t * 2) * 2; oval("#0003", 62, 187, 6, 1.6); ctx.strokeStyle = "#d9822b"; ctx.lineWidth = 1.6; ctx.beginPath(); ctx.moveTo(57, 185); ctx.quadraticCurveTo(52, 183, 53 + tail, 177); ctx.stroke();
+  fine("#e8963a", [[57, 187], [58, 180], [63, 179], [66, 187]]); fine("#e8963a", [[60, 180], [60.4, 173], [62.4, 175], [65, 175], [67, 173], [67.4, 180], [64, 182]]); for (const d of [62.4, 65.4]) R("#2b1a0e", d, 177, .8, 1.3); R("#ff8fa3", 63.7, 179, .9, .6);
+  [[104, 190], [113, 194], [96, 197]].forEach(([x, y], i) => { const peck = Math.sin(t * 3 + i * 2) > .5 ? 1.8 : 0; oval("#0002", x, y + 2.4, 3, .8); oval("#8b96a5", x, y, 2.8, 1.8); oval("#5f6b7c", x - 1, y - .2, 1.8, 1.1); oval("#6f9a8d", x + 2.4, y - 1.8 + peck, 1.2, 1.2); R("#e08a2c", x + 3.4, y - 1.8 + peck, 1.2, .5); });
+}
 function drawTown() {
   const grad = ctx.createLinearGradient(0, 0, 0, 60); grad.addColorStop(0, "#5fb4ff"); grad.addColorStop(1, "#dff4ff");
   R(grad, 0, 0, 180, 60); oval("#ffe566", 158, 14, 9, 9);
@@ -1220,9 +1457,7 @@ function drawTown() {
   shape("#cdb188", [[80, 48], [100, 48], [112, 100], [170, 122], [170, 196], [120, 220], [60, 220], [10, 196], [10, 122], [68, 100]]);
   for (let y = 108; y < 214; y += 9) for (let x = 20 + (y % 2) * 6; x < 164; x += 13) oval("#b6996f", x, y, 4.5, 2.5);
   if (!far) {
-    oval("#57a532", 90, 46, 48, 12);
-    ["#e8364b", "#2596e8", "#f59f00"].forEach((c, i) => { box("#fff3cf", 70 + i * 15, 36, 11, 8); shape(c, [[68 + i * 15, 37], [75.5 + i * 15, 27], [83 + i * 15, 37]]); });
-    text("Базар", 90, 20);
+    bazaarFar(t);
     // кузница
     box("#8d8d95", 6, 62, 70, 46); for (let y = 68; y < 106; y += 9) for (let x = 8 + (y % 2) * 5; x < 68; x += 14) R("#77777f", x, y, 11, 6);
     box("#44444c", 58, 42, 9, 18); for (let k = 0; k < 3; k++) oval("#ddd8", 63 + Math.sin(t + k) * 3, 36 - k * 8, 4 + k, 3 + k);
@@ -1246,13 +1481,10 @@ function drawTown() {
     for (const [x, y] of [[88, 74], [104, 92], [62, 188], [168, 196], [8, 116]]) { oval("#2f8a2f", x, y, 8, 5); ["#ff4d6d", "#fff", "#ffd43b"].forEach((c, i) => oval(c, x - 4 + i * 4, y - 2 - i % 2 * 2, 1.8, 1.8)); }
     for (let i = 0; i < 12; i++) shape(["#e8364b", "#ffd43b", "#2596e8"][i % 3], [[76 + i * 3.5, 62 + Math.sin(i / 3.5) * 6], [79 + i * 3.5, 62 + Math.sin(i / 3.5) * 6], [77.5 + i * 3.5, 68 + Math.sin(i / 3.5) * 6]]);
   } else {
-    [["#e8364b", 8, 60], ["#2596e8", 68, 60], ["#f59f00", 128, 60], ["#8e6cff", 38, 130], ["#00a878", 98, 130]].forEach(([c, x, y], i) => {
-      stall(x, y, c); person(x + 23, y + 30, "#6b3f1d", c, i % 2); box("#c4701f", x, y + 26, 46, 11);
-      for (let k = 0; k < 4; k++) oval(["#e8263b", "#f08c00", "#ffd43b", "#14532d"][(i + k) % 4], x + 8 + k * 10, y + 25, 4, 3);
-    });
+    bazaarNear(t);
   }
   const h = hour(); if (h >= 21 || h < 6) R("#0b154077", 0, 0, 180, 220); else if (h >= 19) R("#3a1f5c33", 0, 0, 180, 220);
-  for (const [x, y] of far ? [[62, 122], [118, 122], [8, 160], [172, 160]] : [[71, 149], [113, 149]]) lamp(x, y);
+  for (const [x, y] of far ? [[63, 113], [117, 113], [14, 176], [166, 176]] : [[71, 149], [113, 149]]) lamp(x, y);
   sign(far ? "Назад" : "Ферма", 26, 201);
 }
 
@@ -1434,7 +1666,7 @@ function townClick(x, y) {
   closePanels();
   if (x <= 44 && y >= 190) { if (!far) return goFarm(); far = false; return render(); }
   if (far) { if (y >= 50 && y <= 170) $("bazaar").click(); return; }
-  if (x >= 66 && x <= 114 && y <= 50) { if (!double) return say("Базар вдали. Нажми дважды, чтобы подойти."); far = true; fx = 90; fy = 200; say("Базар. Нажми на прилавок."); return render(); }
+  if (x >= 62 && x <= 120 && y <= 60) { if (!double) return say("Базар вдали. Нажми дважды, чтобы подойти."); far = true; fx = 90; fy = 200; say("Базар. Нажми на прилавок."); return render(); }
   const go = (tx, ty, fn) => walk(tx, ty, "Подхожу…", () => { fn(); return "Город."; });
   if (x <= 80 && y >= 40 && y <= 110) return go(46, 130, smith);
   if (x >= 114 && y >= 50 && y <= 112) return go(141, 134, () => lady());
@@ -1673,7 +1905,7 @@ $("scene").onmousemove = e => {
   else if (i >= s.beds.length) say(lockText(i));
 };
 $("scene").onclick = e => {
-  if (busy) return;
+  if (busy || !loaded) return;
   const r = $("scene").getBoundingClientRect();
   const x0 = (e.clientX - r.left) * 180 / r.width, y0 = (e.clientY - r.top) * 220 / r.height;
 
@@ -2069,8 +2301,10 @@ $("list").onclick = () => deal(async () => {
   say("Товар выставлен на рынок.");
 });
 
-function begin(text) {
-  try { if (text) s = JSON.parse(text); } catch (e) {}
+function begin(state) {
+  if (state) s = state;
+  loaded = true;
+  ls.set("farm2_owner", SID);
   if (!s.mown) { s.mown = Date.now(); save(); }
   if (s.best > 100) { s.best = 0; s.kilo = 0; if (s.record && s.record.sort === "клубника") delete s.record; }
   render(); send(); collect().catch(() => {});
@@ -2081,21 +2315,51 @@ function begin(text) {
   say("Нажми на грядку, возьми лопату слева внизу или зайди в пещеру справа ⚔️");
 }
 if (tg) { tg.ready(); tg.expand(); }
-let local = null;
-try { local = localStorage.getItem("farm2"); } catch (e) {}
-// Берём более свежее из двух сохранений: в телефоне и в облаке
-function newest(cloudText) {
-  const read = t => { try { return t ? JSON.parse(t) : null; } catch (e) { return null; } };
-  const c = read(cloudText), l = read(local);
-  if (c && l) return (l.t || 0) > (c.t || 0) ? local : cloudText;
-  return c ? cloudText : local;
+const parse = t => { try { return t ? JSON.parse(t) : null; } catch (e) { return null; } };
+const kills = x => (x.rpg && x.rpg.kills) || 0;
+// Какое сохранение взять: с устройства или из облака
+function choose(c, l) {
+  if (!c || !l) return c || l;
+  if (!c.sid && !l.sid) return (l.t || 0) > (c.t || 0) ? l : c; // старый формат
+  if (l.sid && l.sid === c.sid) return l.t > c.t ? l : c;       // одно окно: берём последнее
+  if (ls.get("farm2_synced") === String(c.t)) return l;          // облако не менялось, на устройстве свежее
+  return kills(l) > kills(c) ? l : c;                            // играли на другом устройстве
 }
-if (!cloud) begin(local);
-else cloud.getItem("farm2", (err, value) => {
-  if (!value || value[0] !== "#") return begin(newest(value));
-  const keys = Array.from({ length: Number(value.slice(1)) }, (_, i) => "farm2_" + i);
-  cloud.getItems(keys, (e, parts) => begin(newest(e ? null : keys.map(k => parts[k]).join(""))));
-});
+async function readCloud() {
+  const value = await cloudCall("getItem", "farm2");
+  if (!value) return null;
+  let text = value;
+  const m = /^(?:#|@([ab]):)(\d+)$/.exec(value);
+  if (m) {
+    const keys = Array.from({ length: Number(m[2]) }, (_, i) => `farm2${m[1] || ""}_${i}`);
+    const parts = await cloudCall("getItems", keys);
+    text = keys.map(k => parts[k] || "").join("");
+    if (m[1]) slot = m[1];
+  }
+  const state = parse(text);
+  if (!state) throw new Error("broken save");
+  return state;
+}
+async function load() {
+  const local = parse(ls.get("farm2"));
+  if (!cloud) return begin(local);
+  say("Загружаю сохранение…");
+  for (let attempt = 0; attempt < 3; attempt++) {
+    try {
+      await cloudCall("setItem", "farm2_owner", SID); claimed = true;
+      const remote = await readCloud(), state = choose(remote, local);
+      if (remote && state === remote) ls.set("farm2_synced", String(remote.t));
+      begin(state);
+      return save();
+    } catch (e) { await new Promise(r => setTimeout(r, 1000)); }
+  }
+  // Облако молчит: не начинаем с нуля и ничего в нём не затираем
+  openModal("☁️ Сохранение не загрузилось", "Нет связи с облаком Telegram. Твой прогресс не стёрт.", [
+    ["🔄 Повторить", load],
+    ...(local ? [["📱 Играть с копией на устройстве", () => { cloudOn = false; begin(local); save(); }]] : [])
+  ]);
+}
+load();
 // ---------- Музыка (своя, играет прямо из кода) ----------
 const TRACKS = { farm: [[76, 0, 0, 72, 0, 0, 74, 0, 72, 0, 0, 69, 0, 0, 0, 0, 74, 0, 0, 77, 0, 0, 76, 0, 72, 0, 0, 0, 0, 0, 0, 0], [48, 52, 45, 52, 50, 53, 48, 43], 420, "sine"], dungeon: [[57, 0, 0, 0, 60, 0, 0, 0, 59, 0, 0, 0, 56, 0, 0, 0, 57, 0, 0, 0, 64, 0, 0, 0, 62, 0, 60, 0, 0, 0, 0, 0], [33,33,32,32,33,36,29,32], 450, "triangle"] };
 let audio = null, step = 0, musicOn = true;
