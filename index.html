@@ -52,7 +52,7 @@ button#music{position:absolute;top:6px;right:6px;z-index:5;width:38px;height:38p
 <body>
 <div id="app">
   <p id="weather"></p>
-  <div id="stage"><canvas id="scene" width="540" height="660" role="img"></canvas><button id="music" aria-label="Музыка">🎵</button></div>
+  <div id="stage"><canvas id="scene" width="1080" height="1320" role="img"></canvas><button id="music" aria-label="Музыка">🎵</button></div>
   <p id="msg" aria-live="polite">Посади клубнику, полей и подожди 5 минут.</p>
   <div id="ask" hidden><button id="yes">✅ Войти</button> <button onclick="this.parentNode.hidden = true">✖ Остаться</button></div>
   <div id="store" hidden><div id="goods"></div><button id="sell">Продать всё оптом</button>
@@ -194,8 +194,9 @@ const checkOwner = () => { if (loaded && cloudOn && claimed && !frozen && !sendi
 document.addEventListener("visibilitychange", () => { if (document.hidden) flush(); else checkOwner(); });
 window.addEventListener("pagehide", () => { flush(); });
 setInterval(() => { if (!document.hidden) checkOwner(); }, 30000);
-const ctx = $("scene").getContext("2d");
-ctx.scale(3, 3);
+const SHARP = 6; // точек на единицу рисунка
+let ctx = $("scene").getContext("2d");
+ctx.scale(SHARP, SHARP);
 const R = (c, x, y, w, h) => { ctx.fillStyle = c; ctx.fillRect(x, y, w, h); };
 function text(t, x, y) {
   ctx.font = "700 8px Rubik,sans-serif"; ctx.textAlign = "center";
@@ -209,25 +210,10 @@ function shape(color, pts) {
 }
 const box = (c, x, y, w, h) => shape(c, [[x, y], [x + w, y], [x + w, y + h], [x, y + h]]);
 function oval(color, x, y, rx, ry) { ctx.beginPath(); ctx.ellipse(x, y, rx, ry, 0, 0, 7); ctx.fillStyle = color; ctx.fill(); }
-function tree(x, y, leaf, light) {
-  oval("#0003", x + 13, y + 32, 13, 4);
-  shape("#9a5426", [[x + 10, y + 18], [x + 15, y + 18], [x + 17, y + 29], [x + 21, y + 33], [x + 14, y + 31], [x + 5, y + 33], [x + 9, y + 28]]);
-  if (x === shaking && Date.now() < shakeEnd) {
-    for (let k = 0; k < 6; k++) R(light, x + k * 5 - 2, y + 24 + (Date.now() / 12 + k * 7) % 18, 3, 2);
-    x += Math.round(Math.sin(Date.now() / 25) * 3);
-  }
-  const puffs = [[6, 14, 8], [19, 14, 8], [12, 8, 9], [13, 18, 8]];
-  for (const [a, b, r] of puffs) oval(INK, x + a, y + b, r + 1, r + 1);
-  for (const [a, b, r] of puffs) oval(leaf, x + a, y + b, r, r);
-  for (const [a, b] of [[8, 6], [15, 4], [4, 13], [19, 11], [11, 14]]) shape(light, [[x + a - 3, y + b + 2], [x + a, y + b - 3], [x + a + 4, y + b + 1]]);
-}
-
 // ---------- RPG: 4 типа боссов, 3ч кулдаун, свитки по рангам, без панели кнопок ----------
 const BOSS_INTERVAL = 3 * 60 * 60 * 1000; // 3 часа после победы или смерти
 const BOSS_ROTATE_INTERVAL = 7 * 60 * 1000; // 7 минут, если босса не трогать
 let loc = "farm";
-let wave = null;       // { lanes: [0,1], warnUntil, endUntil, hit: false }
-let waveTimer = 0;
 let lane = 1;
 const LANE_X = [42, 90, 138];
 
@@ -360,7 +346,6 @@ function trySpawnBoss(force = false, forcedLvl = null) {
   };
   h.dmgAcc = 0;
   h.nextBossAt = now + BOSS_INTERVAL;
-  waveTimer = now + cfg.interval;
   save();
 }
 
@@ -378,7 +363,7 @@ const ENTRY = 300; // вход оплачивается один раз на б�
 function enterDungeon() {
   loc = "dungeon";
   inside = false;
-  lane = 1;
+  lane = 1; slideId++;
   fx = LANE_X[lane];
   fy = 178;
   $("farmnav").hidden = true;
@@ -391,180 +376,22 @@ function enterDungeon() {
   checkBossRotation();
   const h = rpg();
   if (h.boss) {
-    say(`⚔️ ${h.boss.name} (${h.boss.hp} HP)!\nТапай по полосам для уклонения и по боссу для удара.`);
+    say(`⚔️ ${h.boss.name} (${h.boss.hp} HP)! ${HINTS[kind(h.boss)]}\nУйдёшь с полосы в последний миг — урон ×2.`);
   } else {
     say("Пока босса нет. Ждём спавн!");
   }
+  F = null; if (h.boss) newFight();
+  if (!looping) { looping = true; requestAnimationFrame(fightLoop); }
   render();
 }
 
 function leaveDungeon(msg) {
   loc = "farm";
-  wave = null;
+  F = null; dmgPopups = [];
   $("farmnav").hidden = false;
   fx = 152; fy = 174;
   say(msg || "Ты вернулся на ферму.");
   render();
-}
-
-function updateBossWave() {
-  if (loc !== "dungeon") return;
-  const h = rpg();
-  if (!h.boss) { trySpawnBoss(false); return; }
-  if (checkBossRotation()) return;
-
-  const now = Date.now();
-  if (!wave && now >= waveTimer) {
-    const countWaves = h.boss.waves || 1;
-    const chosen = new Set();
-    if (Math.random() < 0.65) chosen.add(lane);
-    while (chosen.size < countWaves) chosen.add(Math.floor(Math.random() * 3));
-    wave = { lanes: [...chosen], warnUntil: now + 550, endUntil: now + 950, hit: false };
-    waveTimer = now + (h.boss.interval || 2000);
-  }
-  if (wave) {
-    if (now >= wave.warnUntil && now <= wave.endUntil && !wave.hit) {
-      if (wave.lanes.includes(lane)) {
-        wave.hit = true;
-        h.hp -= h.boss.dmg;
-        dmgPopups.push({ text: `-${h.boss.dmg} HP`, x: LANE_X[lane], y: 158, until: now + 1100, color: "#ff3b30" });
-        say(`🔥 Волна задела тебя! -${h.boss.dmg} HP (осталось ${Math.max(0, h.hp)}/${h.maxHp})`);
-        save();
-        if (h.hp <= 0) {
-          const deadBossName = h.boss.name;
-          const fee = Math.min(h.boss.lvl * 15, s.coins); // половина награды за этого босса
-          s.coins -= fee;
-          h.hp = 0;
-          h.boss = null;
-          h.paid = false;
-          h.nextBossAt = Date.now() + BOSS_INTERVAL;
-          wave = null;
-          save();
-          leaveDungeon(`💀 Вы умерли в бою с ${deadBossName}.`);
-          openModal(
-            "💀 Вы умерли",
-            `Вас одолел ${deadBossName}.\nНа лечение списано ${fee} монет.\nСледующий босс появится через 3 часа.`,
-            [["🔄 Воскреснуть", () => {
-              const rh = rpg();
-              rh.hp = rh.maxHp;
-              save();
-              render();
-              say(`✨ Вы воскресли (${rh.hp}/${rh.maxHp} HP).`);
-            }]]
-          );
-        }
-      }
-    }
-    if (now > wave.endUntil) wave = null;
-  }
-}
-
-function drawCaveEntrance() {
-  oval("#0005", 162, 200, 15, 5);
-  shape("#5c5a61", [[146, 201], [148, 180], [156, 173], [168, 173], [176, 180], [178, 201]]);
-  ctx.beginPath(); ctx.moveTo(151, 201); ctx.lineTo(151, 192); ctx.ellipse(162, 192, 11, 11, 0, Math.PI, 2 * Math.PI); ctx.lineTo(173, 201);
-  ctx.fillStyle = "#140d1a"; ctx.fill();
-  R("#6b3f1d", 146, 186, 2, 7);
-  R(Date.now() % 300 < 150 ? "#ff9f1a" : "#ffdd59", 145, 182, 4, 4);
-}
-
-function drawShovelProp() {
-  if (dig) return; // когда лопата в руках, на земле она исчезает
-  const sx = 62, sy = 194;
-  R("#8c5226", sx, sy - 6, 2, 11);
-  R("#6b3f1d", sx - 2, sy - 8, 6, 2);
-  shape("#95a5a6", [[sx - 2, sy + 5], [sx + 4, sy + 5], [sx + 3, sy + 10], [sx + 1, sy + 12], [sx - 1, sy + 10]]);
-}
-
-function drawDungeon() {
-  updateBossWave();
-  const h = rpg();
-  R("#1f1b24", 0, 0, 180, 220);
-  R("#393342", 0, 0, 180, 52);
-  R("#474152", 6, 52, 168, 162);
-  for (let i = 0; i < 3; i++) {
-    const px = LANE_X[i] - 20;
-    R(i % 2 === 0 ? "#3e3847" : "#443d4f", px, 54, 40, 156);
-    if (wave && wave.lanes.includes(i)) {
-      const active = Date.now() >= wave.warnUntil;
-      R(active ? "#e84118cc" : "#ff9f1a66", px + 2, 102, 36, 104);
-      if (active) text("ВОЛНА!", LANE_X[i], 140);
-      else text("!", LANE_X[i], 125);
-    }
-  }
-  const fl = Date.now() % 260 < 130 ? "#ff9f1a" : "#ffdd59";
-  for (const tx of [22, 158]) { R("#6b3f1d", tx - 1, 28, 3, 10); R(fl, tx - 3, 22, 7, 7); }
-  xpBar(h);
-  if (h.boss) {
-    const b = h.boss;
-    const bob = Math.sin(Date.now() / 220) * 2;
-    const flash = Date.now() < hitFlash;
-    const locked = false;
-    const col = flash ? "#ff4d4d" : b.color;
-    const bx = b.x, by = b.y + bob;
-    oval("#0006", b.x, b.y + 18, 22, 6);
-
-    if (b.lvl <= 3) {
-      // Слизень: каплевидное желе с бликом и глазками
-      shape(col, [[bx - 18, by + 14], [bx - 19, by + 2], [bx - 11, by - 12], [bx, by - 16], [bx + 11, by - 12], [bx + 19, by + 2], [bx + 18, by + 14]]);
-      oval(flash ? "#ff9999" : "#b8f79b", bx - 7, by - 6, 4, 2);
-      R("#111", bx - 7, by + 1, 3, 4); R("#111", bx + 5, by + 1, 3, 4);
-      R("#fff", bx - 7, by + 1, 1, 1); R("#fff", bx + 5, by + 1, 1, 1);
-    } else if (b.lvl <= 6) {
-      // Огненный голем: массивные каменные плечи, трещины лавы и пылающая корона
-      box(locked ? "#596275" : "#4b2c20", bx - 16, by - 10, 32, 24);
-      box(col, bx - 23, by - 8, 9, 18); box(col, bx + 14, by - 8, 9, 18);
-      box(flash ? "#fff" : "#ff9f1a", bx - 5, by - 2, 10, 9);
-      shape(locked ? "#7f8fa6" : "#ff5252", [[bx - 12, by - 10], [bx - 8, by - 20], [bx - 2, by - 12], [bx + 2, by - 22], [bx + 8, by - 12], [bx + 12, by - 20], [bx + 12, by - 10]]);
-      R("#ffdd59", bx - 8, by - 7, 4, 3); R("#ffdd59", bx + 4, by - 7, 4, 3);
-    } else if (b.lvl <= 9) {
-      // Теневой жнец: плащ с капюшоном, светящиеся глаза и изогнутая коса
-      shape(locked ? "#57606f" : "#2d2246", [[bx - 17, by + 15], [bx - 12, by - 12], [bx, by - 20], [bx + 12, by - 12], [bx + 17, by + 15], [bx + 7, by + 11], [bx, by + 16], [bx - 7, by + 11]]);
-      oval(col, bx, by - 8, 8, 6);
-      R("#ff4d6d", bx - 4, by - 9, 3, 2); R("#ff4d6d", bx + 2, by - 9, 3, 2);
-      ctx.strokeStyle = locked ? "#a4b0be" : "#dcdde1"; ctx.lineWidth = 2;
-      ctx.beginPath(); ctx.moveTo(bx + 20, by - 22); ctx.lineTo(bx + 20, by + 16); ctx.stroke();
-      shape(flash ? "#fff" : "#c8d6e5", [[bx + 20, by - 22], [bx + 5, by - 20], [bx - 4, by - 11], [bx + 9, by - 15], [bx + 20, by - 16]]);
-    } else {
-      // Древний дракон: крылья, рога, морда и золотая грудь
-      shape(locked ? "#57606f" : "#b37400", [[bx - 14, by - 4], [bx - 30, by - 22], [bx - 24, by + 4], [bx - 12, by + 6]]);
-      shape(locked ? "#57606f" : "#b37400", [[bx + 14, by - 4], [bx + 30, by - 22], [bx + 24, by + 4], [bx + 12, by + 6]]);
-      shape(col, [[bx - 14, by + 14], [bx - 16, by - 8], [bx, by - 20], [bx + 16, by - 8], [bx + 14, by + 14]]);
-      shape("#ffeaa7", [[bx - 11, by - 14], [bx - 16, by - 25], [bx - 5, by - 17]]);
-      shape("#ffeaa7", [[bx + 11, by - 14], [bx + 16, by - 25], [bx + 5, by - 17]]);
-      R("#ff3b30", bx - 7, by - 8, 4, 3); R("#ff3b30", bx + 3, by - 8, 4, 3);
-      R("#fff3cf", bx - 5, by + 3, 10, 6);
-    }
-
-    const bw = 56, pct = Math.max(0, b.hp / b.maxHp);
-    R("#1a1a1a", b.x - bw / 2 - 1, b.y - 28, bw + 2, 7);
-    R("#e8364b", b.x - bw / 2, b.y - 27, Math.round(bw * pct), 5);
-    text(`${b.name}: ${b.hp}/${b.maxHp}`, b.x, b.y - 31);
-  } else {
-    const left = Math.max(0, Math.ceil(((h.nextBossAt || 0) - Date.now()) / 1000));
-    const hrs = Math.floor(left / 3600);
-    const mins = Math.floor((left % 3600) / 60);
-    const secs = left % 60;
-    const fmt = hrs > 0
-      ? `${hrs}:${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`
-      : `${mins}:${String(secs).padStart(2, "0")}`;
-    text(`Следующий босс через ${fmt}`, 90, 108);
-  }
-  const nowPop = Date.now();
-  dmgPopups = dmgPopups.filter(p => nowPop < p.until);
-  for (const p of dmgPopups) {
-    const prog = 1 - (p.until - nowPop) / 1100;
-    const py = p.y - prog * 24;
-    ctx.font = "700 10px Rubik,sans-serif";
-    ctx.textAlign = "center";
-    const w = ctx.measureText(p.text).width + 8;
-    R("#2b1a0edd", p.x - w / 2, py - 9, w, 12);
-    ctx.fillStyle = p.color || "#ff4d6d";
-    ctx.fillText(p.text, p.x, py);
-  }
-  // Кнопка выхода прямо на канвасе (справа внизу)
-  R("#2596e8", 138, 194, 38, 18);
-  text("Выход", 157, 206);
 }
 
 function rollBossLoot(bossLvl) {
@@ -613,18 +440,19 @@ function rollBossLoot(bossLvl) {
 const killsNeeded = lvl => 2 * lvl - 1;
 function xpBar(h) {
   const need = killsNeeded(h.lvl), have = h.lvlKills || 0;
-  R("#111", 39, 5, 102, 10); R("#4a4458", 40, 6, 100, 8);
-  R("#8e6cff", 40, 6, Math.round(100 * have / need), 8);
-  text(`Ур. ${h.lvl}: ${have}/${need} боссов`, 90, 25);
+  fbox("#1a1218", 39, 4, 102, 10); R("#4a4458", 40, 5, 100, 8); R("#8e6cff", 40, 5, 100 * have / need, 8); R("#fff3", 40, 5.4, 100 * have / need, 1.6);
+  ctx.font = "700 6.4px Rubik,sans-serif"; ctx.textAlign = "center"; ctx.fillStyle = "#fff"; ctx.fillText(`Ур. ${h.lvl}: ${have}/${need} боссов`, 90, 11.4);
 }
 function hitBoss() {
   const h = rpg();
   if (loc !== "dungeon" || !h.boss) return;
-  h.dmgAcc = (h.dmgAcc || 0) + calcBossDamage(h.boss.lvl);
+  const twice = F && F.now < F.vuln;
+  h.dmgAcc = (h.dmgAcc || 0) + calcBossDamage(h.boss.lvl) * (twice ? 2 : 1);
   const dealt = Math.floor(h.dmgAcc);
   if (dealt > 0) {
     h.dmgAcc -= dealt;
     h.boss.hp -= dealt;
+    if (F) pop(`${dealt}${twice ? "!" : ""}`, F.bx - 14 + Math.random() * 28, F.by - 12, twice ? "#ffe566" : "#fff");
   }
   const nowHit = Date.now();
   h.boss.lastHitAt = nowHit;
@@ -653,7 +481,7 @@ function hitBoss() {
     h.boss = null;
     h.dmgAcc = 0;
     h.nextBossAt = Date.now() + BOSS_INTERVAL;
-    wave = null;
+    F = null;
     h.paid = false;
     save(); // победа и лут записываются сразу, ещё до окна с трофеями
     send();
@@ -737,13 +565,40 @@ function drawWeapon(c, w) {
   if (deco === "crown") { poly("#ffd83d", [[30, 138], [30, 112], [40, 126], [50, 104], [60, 126], [70, 112], [70, 138]]); dot("#4dabf7", 50, 130, 5); }
   if (deco === "ribbon") poly("#e8364b", [[54, 56], [82, 68], [72, 76], [86, 90], [54, 70]]);
 }
-function weaponCanvas(w, height) {
-  const cv = document.createElement("canvas"), c = cv.getContext("2d");
-  cv.width = 300; cv.height = 600; cv.style.height = height; cv.style.maxWidth = "90%";
-  c.scale(3, 3);
-  const p = w.plus || 0;
-  if (p >= 7) { c.shadowColor = p >= 10 ? "#ff3b30" : "#2596e8"; c.shadowBlur = 40; }
+// ---------- Аура точно по контуру оружия ----------
+// +7..+9 синяя (с каждым уровнем ярче), +10 красная с язычками пламени
+const auraColor = p => p >= 10 ? "#ff2a1a" : p >= 7 ? "#2aa4ff" : null;
+const auras = {};
+function aura(w) {
+  const p = w.plus || 0, key = w.name + p;
+  if (auras[key]) return auras[key];
+  const make = () => { const cv = document.createElement("canvas"); cv.width = 640; cv.height = 1040; const c = cv.getContext("2d"); return [cv, c]; };
+  // поле 160 × 260: оружие 100 × 200 и запас 30 по краям
+  const [shapeCv, a] = make(); a.scale(4, 4); a.translate(30, 30); drawWeapon(a, w);
+  const [cv, c] = make(); c.shadowColor = auraColor(p);
+  for (const blur of p >= 10 ? [90, 60, 30, 14] : [40 + (p - 7) * 16, 26 + (p - 7) * 8, 12]) { c.shadowBlur = blur; c.drawImage(shapeCv, 0, 0); }
+  // само оружие вырезаем: светится только край вокруг него
+  c.shadowBlur = 0; c.shadowColor = "transparent"; c.globalCompositeOperation = "destination-out"; c.drawImage(shapeCv, 0, 0);
+  return (auras[key] = cv);
+}
+function drawArmed(c, w, live) {
+  const p = w.plus || 0, col = auraColor(p);
+  if (col) {
+    const t = Date.now(); c.save(); c.globalAlpha = live ? .78 + Math.sin(t / 200) * .22 : 1;
+    c.drawImage(aura(w), -30, -30, 160, 260); if (live) c.drawImage(aura(w), -30, -30, 160, 260); c.restore();
+  }
   drawWeapon(c, w);
+  if (col && live) {
+    // искры поднимаются вдоль клинка
+    const t = Date.now() / 900, n = p >= 10 ? 9 : 2 + (p - 6) * 2;
+    for (let k = 0; k < n; k++) { const q = (t + k / n) % 1, x = 50 + Math.sin(k * 5.3 + q * 5) * 20, y = 140 - q * 150, r = (p >= 10 ? 7 : 4.6) * (1 - q * .7); c.globalAlpha = 1 - q; c.beginPath(); if (p >= 10) { c.moveTo(x, y - r * 2.2); c.quadraticCurveTo(x + r * 1.3, y, x, y + r); c.quadraticCurveTo(x - r * 1.3, y, x, y - r * 2.2); } else c.arc(x, y, r * .7, 0, 7); c.fillStyle = p >= 10 ? (k % 2 ? "#ffb52e" : "#ff4a1f") : (k % 2 ? "#d8f3ff" : "#5cc4ff"); c.fill(); }
+    c.globalAlpha = 1;
+  }
+}
+function weaponCanvas(w, height) {
+  const cv = document.createElement("canvas"), c = cv.getContext("2d"), glow = !!auraColor(w.plus || 0), pad = glow ? 24 : 0;
+  cv.width = (100 + pad * 2) * 4; cv.height = (200 + pad * 2) * 4; cv.style.height = height; cv.style.maxWidth = "90%"; cv.style.objectFit = "contain";
+  c.scale(4, 4); c.translate(pad, pad); drawArmed(c, w, false);
   return cv;
 }
 // Просмотр крупным планом
@@ -782,7 +637,6 @@ function showInv() {
         save();
         $("inv").hidden = true;
         enterDungeon();
-        say(`🎟️ Использован пропуск! Появился ${rpg().boss.name} (${rpg().boss.hp} HP).`);
       };
       passWrap.append(pb);
     }
@@ -884,39 +738,6 @@ function showInv() {
 }
 $("invBtn").onclick = () => { if ($("inv").hidden) showInv(); else $("inv").hidden = true; };
 
-function scene() {
-  R("#6cbd3c", 0, 0, 180, 220);
-  for (let i = 0; i < 260; i++) R(i % 2 ? "#57a532" : "#8ad24e", (i * 47) % 180, (i * 89) % 220, 2, 1);
-  R("#e8a83a", 10, 70, 160, 140); R("#e8a83a", 66, 62, 30, 10);
-  for (let i = 0; i < 120; i++) R("#d4922c", 12 + (i * 53) % 155, 72 + (i * 31) % 135, 2, 1);
-  const g = stage();
-  if (g) for (let i = 0; i < 70 + g * 35; i++) {
-    const side = i % 4 === 3;
-    const x = side ? (i % 8 === 3 ? i % 7 : 171 + i % 7) : (i * 37) % 178;
-    const y = side ? 75 + (i * 29) % 125 : i % 5 ? 14 + (i * 23) % 55 : 214 + i % 6;
-    const h = [0, 3, 6, 9, 14][g];
-    R("#2f7a18", x, y - h, 1, h); R("#46a024", x + 2, y - h + 2, 1, h - 2);
-    if (g > 2) R("#2f7a18", x - 2, y - h + 4, 1, h - 4);
-    if (g === 4) R("#d9d45a", x, y - h - 2, 1, 3);
-  }
-  R("#b9742f", 52, 30, 60, 34); for (let y = 36; y < 64; y += 6) R("#99591f", 52, y, 60, 1);
-  shape("#c8422c", [[45, 33], [66, 6], [98, 6], [119, 33]]);
-  for (let y = 14; y < 32; y += 7) R("#96291b", 62 - (y - 6) / 2, y, 40 + (y - 6), 1);
-  ctx.strokeStyle = INK; ctx.lineWidth = 1; ctx.strokeRect(52, 33, 60, 31);
-  box("#6b3f1d", 76, 44, 13, 20); R("#f2c14e", 85, 54, 2, 2);
-  for (const x of [58, 96]) { R("#fff3cf", x, 41, 12, 11); R("#5fb8ee", x + 2, 43, 8, 7); R("#fff3cf", x + 5, 43, 2, 7); }
-  tree(4, 6, "#2e7d32", "#55a63a"); tree(150, 4, "#d970b0", "#f6b3da"); tree(122, 20, "#2e7d32", "#55a63a");
-  oval("#0003", 156, 111, 18, 5);
-  box("#8d8a72", 141, 94, 28, 16); oval("#aaa78c", 155, 94, 14, 5); oval("#14222e", 155, 94, 10, 3);
-  for (let x = 142; x < 166; x += 8) box("#77745e", x, 101, 7, 5);
-  box("#b8641f", 142, 80, 4, 18); box("#b8641f", 164, 80, 4, 18);
-  shape("#e08a2c", [[137, 83], [155, 72], [173, 83], [170, 86], [155, 78], [140, 86]]);
-  box("#c4701f", 4, 88, 10, 14); box("#8d8d95", 3, 91, 12, 2); box("#8d8d95", 3, 98, 12, 2);
-  box("#b8581c", 167, 126, 11, 11); shape("#d9782c", [[167, 126], [170, 122], [180, 122], [178, 126]]);
-  for (const [x, y] of [[5, 150], [172, 172], [126, 66]]) shape("#77745e", [[x - 5, y + 4], [x - 3, y - 2], [x + 2, y - 4], [x + 6, y + 4]]);
-  box("#c4701f", -2, 207, 184, 3); box("#c4701f", -2, 213, 184, 3);
-  for (let x = 2; x < 180; x += 16) box("#e08a2c", x, 204, 5, 15);
-}
 const PHRASES = ["Ох, спина!", "Расти, клубничка!", "Хороший денёк!", "Где моя шляпа?", "Пора бы перекусить", "Мечтаю о ягоде на кило", "Куры опять шумят"];
 let inside = false, phrase = "", until = 0, next = Date.now() + 30000;
 const STAGES = [15, 30, 120, 360];
@@ -926,124 +747,12 @@ function bubble() {
   if (Date.now() > until) return;
   ctx.font = "700 8px Rubik,sans-serif"; ctx.textAlign = "center";
   const w = ctx.measureText(phrase).width + 8;
-  const x = Math.min(178 - w / 2, Math.max(2 + w / 2, inside ? 82 : fx)), y = inside ? 24 : fy - 40;
+  const x = Math.min(178 - w / 2, Math.max(2 + w / 2, inside ? 82 : fx)), y = inside ? 24 : Math.max(12, fy - 48);
   R("#fff", x - w / 2, y - 9, w, 13); R("#fff", x - 2, y + 4, 4, 3);
   ctx.fillStyle = "#4a2a10"; ctx.fillText(phrase, x, y);
 }
-function mower() {
-  ctx.save(); ctx.translate(104, 124);
-  R("#4a2a10", 28, 60, 2, 10); R("#4a2a10", 25, 59, 8, 2);
-  R("#d8432f", 17, 68, 16, 7); R("#222", 16, 74, 5, 5); R("#222", 29, 74, 5, 5);
-  ctx.restore();
-}
-function shed() {
-  R("#a8662a", 20, 188, 26, 18); R("#6b3f1d", 17, 184, 32, 6); R("#4a2a10", 28, 194, 10, 12);
-}
 let lastFx = null, lastFy = null, faceDir = 1, walkPhase = 0, atkUntil = 0;
 
-function man() {
-  if (loc === "farm" && inside) { R("#ffe566", 60, 43, 8, 7); R("#ffe566", 98, 43, 8, 7); return; }
-  const now = Date.now();
-  if (lastFx !== null) {
-    const dx = fx - lastFx, dy = fy - lastFy;
-    if (Math.abs(dx) > 0.15) faceDir = dx < 0 ? -1 : 1;
-    if (Math.hypot(dx, dy) > 0.15) walkPhase += 0.35;
-  }
-  lastFx = fx; lastFy = fy;
-
-  const swinging = loc === "dungeon" && now < atkUntil;
-  const swingAngle = swinging ? -Math.sin((1 - (atkUntil - now) / 220) * Math.PI) * 1.15 : 0;
-  const stepSwing = busy ? Math.sin(walkPhase) * 2.5 : 0;
-
-  ctx.save();
-  ctx.translate(fx, fy);
-  oval("#0005", 0, 1, 9, 3);
-  ctx.scale(faceDir, 1);
-
-  // Ноги с анимацией шага и контуром INK
-  box("#4a2a10", -6 + stepSwing * 0.6, -5, 4, 5);
-  box("#4a2a10", 2 - stepSwing * 0.6, -5, 4, 5);
-
-  // Торс (синий комбинезон с лямками и карманом)
-  box("#2f6fc0", -6, -18, 12, 13);
-  R("#1f4e8c", -5, -18, 2, 12);
-  R("#1f4e8c", 3, -18, 2, 12);
-  R("#4b86d6", -3, -12, 6, 4);
-
-  // Задняя рука
-  box("#b83524", -9, -17 - stepSwing * 0.4, 3, 8);
-  oval("#f2b98a", -7.5, -8.5 - stepSwing * 0.4, 1.7, 1.7);
-
-  // Голова и лицо
-  box("#f2b98a", -5, -26, 10, 8);
-  R("#e09b7a", -5, -21, 10, 3);
-  R("#2b1a0e", -1, -23, 2, 2);
-  R("#2b1a0e", 3, -23, 2, 2);
-  R("#c0392b", 1, -20, 2, 1);
-
-  // Соломенная шляпа с лентой
-  shape("#e9c25a", [[-11, -26], [11, -26], [9, -29], [-9, -29]]);
-  box("#d4a83b", -5, -34, 10, 6);
-  R("#b83524", -5, -29, 10, 2);
-
-  // Передняя рука + контекстный предмет
-  ctx.save();
-  ctx.translate(7, -15);
-  if (swinging) ctx.rotate(swingAngle);
-  box("#d8432f", -1, -2, 3, 8);
-  oval("#f2b98a", 0.5, 6.5, 1.8, 1.8);
-
-  if (loc === "dungeon") {
-    const ew = eqWeapon();
-    const ep = ew.plus || 0;
-    if (ep >= 10) oval("#ff3b3066", 2, -2, 8, 12);
-    else if (ep >= 7) oval("#2596e866", 2, -2, 8, 12);
-    ctx.save();
-    // Крепим рукоять оружия (в drawWeapon она внизу, около y=184..192) прямо в ладонь фермера
-    ctx.translate(2, 12);
-    ctx.rotate(swinging ? -1.05 : -0.55);
-    ctx.scale(0.17, 0.17);
-    ctx.translate(-50, -184);
-    drawWeapon(ctx, ew);
-    ctx.restore();
-  } else if (water) {
-    box("#aaa", 1, 2, 9, 9);
-    R("#2596e8", 2, 2, 7, 3);
-  } else if (dig) {
-    R("#8c5226", 1, -11, 2, 15);
-    shape("#95a5a6", [[-1, 3], [5, 3], [4, 8], [0, 8]]);
-  }
-  ctx.restore();
-
-  ctx.restore();
-}
-function plot(i, x, y) {
-  const open = i < s.beds.length, b = s.beds[i];
-  R(!open ? "#c98f3a" : b && b.watered ? "#4f2e17" : "#a06a3a", x, y, 54, 42);
-  if (!open) { R("#666", x + 23, y + 8, 8, 8); R("#f2c14e", x + 20, y + 14, 14, 11); return text("Закрыто", x + 27, y + 37); }
-  for (let j = 4; j < 42; j += 10) R(b && b.watered ? "#3a200f" : "#7a4a26", x + 2, y + j, 50, 3);
-  if (!b) return;
-  for (let k = 0; k < 6; k++) {
-    const px = x + 7 + (k % 3) * 16, py = y + 9 + Math.floor(k / 3) * 17;
-    if (!b.watered) { R("#f3d29a", px + 2, py + 4, 3, 3); continue; }
-    if (b.crop === "radish") {
-      R("#55c23a", px, py - 4, 2, 8); R("#55c23a", px + 4, py - 3, 2, 7);
-      if (ripe(b)) { R("#d6246e", px - 1, py + 3, 8, 6); R("#fff", px + 2, py + 9, 2, 2); }
-      continue;
-    }
-    if (EXTRA[b.crop]) {
-      R("#2e7d32", px - 2, py, 11, 7);
-      if (ripe(b)) R(EXTRA[b.crop].color, px - 1, py + 1, 9, 8);
-      continue;
-    }
-    R("#2e7d32", px - 2, py, 11, 7); R("#55c23a", px, py - 3, 7, 5);
-    if (ripe(b)) { R("#e8263b", px - 1, py + 3, 5, 5); R("#e8263b", px + 5, py + 1, 4, 4); R("#ffe066", px + 1, py + 5, 1, 1); }
-  }
-  if (ripe(b)) return text("Собирай!", x + 27, y + 40);
-  if (!b.watered) return text("Полей", x + 27, y + 40);
-  const left = Math.ceil((b.watered + grow(b) - Date.now()) / 1000);
-  text(`${Math.floor(left / 60)}:${String(left % 60).padStart(2, "0")}`, x + 27, y + 40);
-}
 const DB = "https://fermaartur-d8ab1-default-rtdb.europe-west1.firebasedatabase.app";
 const BEDS = [[18, 80], [80, 80], [18, 134], [80, 134]];
 const user = (tg && tg.initDataUnsafe && tg.initDataUnsafe.user) || null;
@@ -1052,12 +761,8 @@ let fx = 155, fy = 169, water = false, busy = false;
 const hour = () => Number(new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/Warsaw", hour: "2-digit", hourCycle: "h23" }).format(new Date()));
 const timeName = h => h < 6 || h >= 21 ? "🌙 Ночь" : h >= 19 ? "🌆 Вечер" : h < 12 ? "🌅 Утро" : "☀️ День";
 function sky() {
-  const h = hour();
-  if (h >= 21 || h < 6) {
-    R("#0b154088", 0, 0, 180, 220); R("#ffe566", 60, 43, 8, 7); R("#ffe566", 98, 43, 8, 7);
-    R("#fff6c2", 112, 6, 7, 7);
-    for (let i = 0; i < 14; i++) R("#fff", (i * 53) % 176, 3 + (i * 29) % 22, 1, 1);
-  } else if (h >= 19) R("#3a1f5c40", 0, 0, 180, 220);
+  shade(); nightSky();
+  if (phase() === "night") for (const x of [60, 98]) { oval("#ffe56633", x + 4, 46, 11, 10); R("#ffe566", x, 42.6, 8, 7.6); R("#fff3cf", x + 3.5, 42.6, 1, 7.6); R("#fff3cf", x, 46, 8, .8); }
 }
 function talk(t) { banner = { t, x: shaking < 0 ? 90 : shaking + 12, until: Date.now() + 3500 }; }
 function joke() {
@@ -1083,64 +788,65 @@ function goHome() {
   loc = "home";
   inside = false;
   fx = 90;
-  fy = 166;
+  fy = 192;
   say("Уютный дом. Нажми на кровать, чтобы отдохнуть, или на дверь, чтобы выйти на ферму.");
-  render();
+  route([[90, 166]]);
 }
 
+function homeBack() {
+  // бревенчатые стены, балки, дощатый пол
+  R("#5b3a1f", 0, 0, 180, 220);
+  for (let r = 0, y = 10; y < 128; r++, y += 9.8) { R("#c08a50", 6, y, 168, 9.4); R("#d8a468", 6, y + .8, 168, 1.6); R("#95622f", 6, y + 7.6, 168, 1.8); for (let k = 0; k < 6; k++) R("#a87440", 14 + (k * 31 + r * 17) % 154, y + 4 + k % 3, 9, .5); }
+  fbox("#7a4a26", 0, 4, 180, 8); R("#a8662a", 0, 5, 180, 1.4); for (const x of [2, 60, 114, 170]) { fbox("#7a4a26", x, 4, 8, x === 60 || x === 114 ? 12 : 124); }
+  R("#a8662a", 6, 128, 168, 86); for (let r = 0, y = 128; y < 214; r++, y += 8.6) { R(["#b5743a", "#a96a33", "#bd7d42"][r % 3], 6, y, 168, 8); R("#7f4c22", 6, y + 8, 168, .6); for (let k = 0; k < 4; k++) { const x = 20 + (k * 47 + r * 23) % 150; R("#7f4c22", x, y, .6, 8); oval("#7f4c22", x + 2, y + 2, .4, .4); oval("#7f4c22", x + 2, y + 6, .4, .4); } }
+  fbox("#8c5226", 6, 124, 168, 4.6); fbox("#5b3a1f", -2, 212, 184, 10);
+  // окно со шторами
+  const p = phase(); fbox("#8c5226", 17, 32, 38, 38); R({ day: "#8fd4ff", eve: "#ffb98a", night: "#1f2f6b" }[p], 20, 35, 32, 32); ctx.save(); ctx.beginPath(); ctx.rect(20, 35, 32, 32); ctx.clip(); oval(p === "night" ? "#24522f" : "#7dbb58", 30, 68, 20, 9); oval(p === "night" ? "#1d4527" : "#5fa545", 48, 70, 16, 10); ctx.restore();
+  if (p === "night") { oval("#fff6c2", 44, 42, 3.4, 3.4); for (const [x, y] of [[25, 40], [31, 46], [37, 39], [28, 52]]) R("#fff", x, y, .9, .9); } else { oval(p === "eve" ? "#ff9a5a" : "#ffe566", 45, 42, 3.6, 3.6); oval("#fffc", 28, 44, 5, 2.2); oval("#fffc", 32, 42.6, 4, 2.2); }
+  R("#8c5226", 35.2, 35, 1.8, 32); R("#8c5226", 20, 50, 32, 1.8); fbox("#a8662a", 14, 69, 44, 3.4);
+  for (const d of [-1, 1]) { ctx.save(); ctx.translate(36, 0); ctx.scale(d, 1); V("#d8432f", "M21 31C21 46 20 56 22 68L13 68C16 56 10 48 6 31Z"); curve("#a83223", .8, "M18 34C18 48 17 56 18 66M13 33C14 44 16 52 15.6 64"); R("#ffd43b", 14.4, 55, 7, 1.6); ctx.restore(); } fbox("#6b3f1d", 11, 28.6, 50, 2.6); for (const x of [11, 61]) oval("#f2c14e", x, 30, 1.8, 1.8);
+  // камин
+  for (let r = 0, y = 12; y < 128; r++, y += 7) { const a = y < 62 ? 74 : 67, w = y < 62 ? 32 : 46; for (let k = 0; k < 6; k++) { const x0 = a + k * 9 - (r % 2) * 4.5, x = Math.max(a, x0), e = Math.min(a + w, x0 + 8.5); if (e - x > 1) { fbox(["#a49f98", "#8f8a84", "#b3aea6", "#999490"][(r * 3 + k) % 4], x, y, e - x, 6.6); R("#fff3", x + .6, y + .6, e - x - 1.2, .8); } } }
+  V("#1c1216", "M75 128V98Q75 84 90 84Q105 84 105 98V128Z", 1); for (let k = 0; k <= 6; k++) { const a = Math.PI + k * Math.PI / 6; ctx.save(); ctx.translate(90 + Math.cos(a) * 17, 99 + Math.sin(a) * 16.4); ctx.rotate(a + Math.PI / 2); fbox(k === 3 ? "#d8cfc0" : "#bdb6aa", -4, -2.8, 8, 5.6); ctx.restore(); }
+  fbox("#8c5226", 62, 70, 56, 5); R("#b9742f", 63, 71, 54, 1.2); fbox("#7d7873", 62, 126, 56, 5);
+  // на полке: часы, кубок, банка варенья; над ней картина
+  fbox("#6b3f1d", 85, 58, 10, 12); oval("#fff8e0", 90, 63.6, 3.7, 3.7); fine("#6b3f1d", [[84, 58], [90, 53.6], [96, 58]]); fine("#ffd43b", [[69, 61], [76, 61], [75, 66], [70, 66]]); fbox("#c9962f", 70.4, 66.6, 4.2, 3); fbox("#e8263b", 103, 62.6, 6.6, 7); fbox("#fff3cf", 103.6, 60.8, 5.4, 2); R("#fff3cf", 104.4, 65, 3.8, 2.6);
+  fbox("#c9962f", 78, 22, 24, 24); R("#bfe6f5", 80.4, 24.4, 19.2, 19.2); oval("#6cbd3c", 90, 44, 9.4, 4); ctx.save(); ctx.beginPath(); ctx.rect(80.4, 24.4, 19.2, 19.2); ctx.clip(); ctx.translate(90, 35); ctx.scale(2.9, 2.9); GOODS.berry(0, 0); ctx.restore();
+  // кровать с лоскутным одеялом
+  oval("#0003", 36, 163, 25, 5); fbox("#8c5226", 12, 98, 47, 14); V("#a8662a", "M14 100Q35.5 88 57 100V108H14Z"); oval("#f2c14e", 13.4, 97, 2, 2); oval("#f2c14e", 57.6, 97, 2, 2);
+  fbox("#e8dcc0", 14, 108, 43, 50); V("#fff8ec", "M18 110Q35 105 53 110Q56 117 52 122Q35 126 19 122Q15 116 18 110Z"); curve("#d9c9a8", .8, "M22 113Q26 116 23 119M48 113Q44 116 47 119");
+  ["#3b6fb6", "#d8432f", "#ffd43b", "#55a63a"].forEach((_, i) => { for (let k = 0; k < 4; k++) { const c = ["#3b6fb6", "#d8432f", "#f2c14e", "#4f9a5a", "#8e6cc0"][(i * 3 + k * 2) % 5], x = 13.4 + k * 11.05, y = 127 + i * 8; fbox(c, x, y, 11.05, 8); oval("#fff5", x + 5.5, y + 4, 1.4, 1.4); } }); fbox("#fff3cf", 12.6, 123, 45.6, 5); fbox("#8c5226", 11, 158, 49, 7); R("#b9742f", 12, 159, 47, 1.3); 
+  // комод под зеркалом
+  oval("#0003", 146, 141, 24, 4); fbox("#9a5f2c", 124, 114, 44, 25); fbox("#b9742f", 122, 111, 48, 4); for (const y of [117, 128]) for (const x of [126, 147]) { fbox("#a8662a", x, y, 19, 9.4); oval("#f2c14e", x + 9.5, y + 4.8, 1.2, 1.2); }
+  fbox("#4dabf7", 126, 102.6, 5.6, 8.4); for (const [x, y, c] of [[126, 99, "#ff8fc0"], [131, 98, "#ffd43b"], [128.6, 95.6, "#fff"]]) { R("#3c8f3a", 128.6, y, .7, 5); for (let k = 0; k < 5; k++) oval(c, x + Math.cos(k * 1.26) * 1.4, y + Math.sin(k * 1.26) * 1.4, 1, 1); oval("#f2a900", x, y, .8, .8); }
+  // коврик с бахромой
+  oval("#0002", 90, 186, 46, 3); for (let y = 149; y < 185; y += 3) { R("#f2d9a0", 46, y, 4, 1.2); R("#f2d9a0", 130, y, 4, 1.2); } fbox("#9c2b2b", 50, 147, 80, 38); R("#f2c14e", 53, 150, 74, 32); R("#c44536", 55, 152, 70, 28); for (let k = 0; k < 5; k++) { const x = 62 + k * 14; fine(k % 2 ? "#f2c14e" : "#3b6fb6", [[x, 158], [x + 5.4, 166], [x, 174], [x - 5.4, 166]]); oval("#fff3cf", x, 166, 1.5, 1.5); }
+  // дверь, половичок, вешалка с шляпой, цветок
+  fbox("#d6b98a", 74, 188, 32, 6); for (let x = 76; x < 105; x += 3) R("#a8865a", x, 189, 1, 4); fbox("#6b3f1d", 70, 195, 40, 25); fbox("#9a5f2c", 74, 198, 32, 22); for (const x of [81.6, 89.6, 97.6]) R("#7a4820", x, 198.6, .8, 22); oval("#f2c14e", 101.6, 208, 1.5, 1.5); R("#5b5b63", 74.6, 202, 7, 1.4);
+  fine("#c4603a", [[158, 196], [171, 196], [169, 208], [160, 208]]); fbox("#dd8055", 156.6, 193.4, 15.8, 3); for (const [a, l] of [[-.9, 16], [-.45, 21], [0, 23], [.45, 21], [.9, 16]]) { ctx.save(); ctx.translate(164.5, 194); ctx.rotate(a); V(a ? "#3f9a3a" : "#57b04a", `M0 0Q-4 ${-l / 2} 0 ${-l}Q4 ${-l / 2} 0 0Z`, .5); ctx.restore(); }
+  fbox("#8c5226", 9, 176, 26, 3); fbox("#8c5226", 10, 179, 3, 20); fbox("#8c5226", 31, 179, 3, 20); fbox("#c4853c", 14, 170, 8, 6); fbox("#3f8f6a", 14.6, 167, 7, 3); fbox("#c9334a", 14, 164.4, 8, 2.6); fbox("#fff3cf", 26, 170, 5, 6);
+}
 function drawHome() {
-  // Стены и пол
-  R("#4b2e1a", 0, 0, 180, 220);
-  R("#d9b98b", 6, 12, 168, 118);
-  for (let y = 26; y < 126; y += 16) R("#c7a474", 6, y, 168, 2);
-  R("#8c5226", 6, 126, 168, 86);
-  for (let y = 138; y < 212; y += 14) R("#78421b", 6, y, 168, 2);
-
-  // Окно с дневным/ночным светом
-  const h = hour();
-  const isNight = h >= 21 || h < 6;
-  box("#6b3f1d", 70, 26, 40, 34);
-  R(isNight ? "#1b2b5e" : "#7fd3ff", 74, 30, 32, 26);
-  if (isNight) { R("#ffe566", 94, 34, 5, 5); R("#fff", 78, 36, 1, 1); R("#fff", 84, 42, 1, 1); }
-  else { oval("#fff8", 84, 40, 7, 3); oval("#fff8", 96, 36, 6, 3); }
-  R("#6b3f1d", 89, 30, 2, 26);
-  R("#6b3f1d", 74, 42, 32, 2);
-
-  // Ковёр в центре
-  box("#9c2b2b", 52, 146, 76, 40);
-  box("#c44536", 56, 150, 68, 32);
-  R("#f2c14e", 60, 154, 60, 24);
-  R("#c44536", 63, 157, 54, 18);
-
-  // Кровать слева
-  box("#6b3f1d", 14, 108, 42, 54);
-  R("#fff3cf", 17, 112, 36, 14); // подушка
-  R("#3b6fb6", 17, 126, 36, 32); // одеяло
-  R("#2a528a", 17, 138, 36, 4);
-  text("Кровать", 35, 104);
-
-  // Стол со свечой справа
-  box("#6b3f1d", 128, 116, 38, 22);
-  R("#8c5226", 128, 116, 38, 5);
-  R("#fff3cf", 145, 107, 4, 9);
-  R(Date.now() % 300 < 150 ? "#ff9f1a" : "#ffdd59", 145, 103, 4, 4);
-  // Картина на стене
-  box("#6b3f1d", 24, 34, 28, 22);
-  R("#75b855", 27, 37, 22, 16);
-  R("#e8263b", 35, 44, 5, 5);
-
-  // Дверь на выход (снизу по центру)
-  box("#6b3f1d", 72, 194, 36, 18);
-  R("#4a2a10", 76, 197, 28, 15);
-  R("#f2c14e", 99, 204, 2, 2);
-  text("Выход", 90, 190);
+  cached("home", homeBack);
+  const t = Date.now();
+  oval("#ff9a1f3a", 90, 116, 30 + Math.sin(t / 130), 24); for (const [x, y] of [[82, 126], [91, 126], [86.4, 122.6]]) { fbox("#6b3f1d", x, y - 2, 13, 3.4); oval("#d9a765", x + .4, y - .3, 1.6, 1.7); } for (const [x, r] of [[84, 3.6], [90, 5.6], [96, 4]]) flame(x, 118, r);
+  // маятник, свеча, спящий пёс в арбузном шлеме
+  ctx.save(); ctx.translate(90, 63.6); ctx.strokeStyle = INK; ctx.lineWidth = .7; for (const [a, l] of [[hour() % 12 / 12, 1.8], [new Date().getMinutes() / 60, 2.8]]) { ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(Math.sin(a * 6.283) * l, -Math.cos(a * 6.283) * l); ctx.stroke(); } ctx.restore();
+  fbox("#fff3cf", 161, 103, 3.6, 8); flame(162.8, 100.4, 1.6);
+  const br = Math.sin(t / 700); ctx.save(); ctx.translate(114, 172); oval("#0003", 0, 7, 16, 3); curve(INK, 4.4, `M13 3Q19 1 18 ${-4 + br}`); curve("#f4f1ea", 3.2, `M13 3Q19 1 18 ${-4 + br}`); V("#f4f1ea", `M-8 7C-9 ${-5 - br} 13 ${-8 - br} 15 7Z`); V("#e3dccd", "M4 7C4 1 12 0 14 7Z", .5); V("#fbf9f4", "M-17 7C-19 -3 -13 -8 -7 -8C-1 -8 3 -3 1 7Z"); V("#f1ebe0", "M-1 -3C4 -2 5 3 3 6C0 5 -1 1 -1 -3Z", .6); curve(INK, .9, "M-14 1q1.6 1.4 3 0M-7 1q1.6 1.4 3 0"); oval(INK, -10, 3.6, 1.5, 1.1); V("#3f8f3a", "M-17 -2C-17 -12 -12 -15 -7 -15C-1 -15 3 -11 2 -2Q-8 -6 -17 -2Z"); for (const d of ["M-13 -4Q-12 -11 -9 -14", "M-7.6 -5Q-7.6 -11 -7.4 -14.6", "M-2 -4Q-3 -11 -5.6 -14"]) curve("#1f5a24", 1.4, d); ctx.restore();
+  if (t % 4200 < 2600) { ctx.fillStyle = "#fff3cf"; for (let k = 0; k < 3; k++) { const p = (t % 4200) / 2600; ctx.font = `700 ${4 + k * 1.6}px Rubik,sans-serif`; ctx.globalAlpha = Math.max(0, Math.min(1, p * 4 - k)) * (1 - p * .6); ctx.fillText("z", 100 - k * 4, 152 - k * 5 - p * 3); } ctx.globalAlpha = 1; }
+  plaque("Кровать", 35, 91); plaque("Выход", 90, 206);
 }
-
 function drawMirror() {
-  box("#c9962f", 134, 56, 24, 46); box("#bfe6f5", 137, 59, 18, 40);
-  shape("#fff", [[140, 74], [149, 62], [152, 62], [140, 80]]);
-  text("Зеркало", 146, 52);
+  oval(INK, 146, 82, 13.4, 21.4); oval("#c9962f", 146, 82, 12.8, 20.8); oval("#8a6416", 146, 82, 10.6, 18.4); oval("#bfe6f5", 146, 82, 10, 17.8);
+  ctx.save(); ctx.beginPath(); ctx.ellipse(146, 82, 10, 17.8, 0, 0, 7); ctx.clip(); R("#d8a46866", 134, 88, 24, 14);
+  // отражение, когда фермер стоит рядом
+  if (Math.abs(fx - 146) < 26 && fy < 168) { ctx.save(); ctx.translate(146 + (fx - 146) * .3, 104); ctx.scale(-.72, .72); farmer(0, 0, { angle: 0 }); ctx.restore(); }
+  V("#ffffffaa", "M137 84L149 64L153 64L138 92Z", 0); V("#ffffff66", "M142 94L156 71L158 74L145 97Z", 0); ctx.restore();
+  oval(INK, 146, 60.6, 3.4, 2.7); oval("#ffd43b", 146, 60.6, 2.8, 2.1); oval("#e8364b", 146, 60.6, 1.1, 1);
+  plaque("Зеркало", 146, 53);
 }
+function homeLight() { if (phase() === "day") return; R("#1a103a55", 0, 0, 180, 220); for (const [x, y, r] of [[90, 118, 46], [162, 101, 22]]) { const g = ctx.createRadialGradient(x, y, 2, x, y, r); g.addColorStop(0, "#ffb34a66"); g.addColorStop(1, "#ffb34a00"); R(g, 0, 0, 180, 220); } }
 let dogTurn = true;
 function mirror() {
   const view = document.createElement("div");
@@ -1195,7 +901,7 @@ function mirror() {
 function homeClick(x, y) {
   closePanels();
   if (x >= 132 && x <= 160 && y >= 46 && y <= 132) return walk(146, 140, "Подхожу к зеркалу…", () => { mirror(); return "🪞 Кто это там такой?"; });
-  if (x >= 68 && x <= 112 && y >= 186) return goFarm();
+  if (x >= 68 && x <= 112 && y >= 186) return route([[90, 192]], () => goFarm("home"));
   if (x >= 12 && x <= 58 && y >= 104 && y <= 166) {
     return walk(62, 144, "Отдыхаю…", () => {
       const h = rpg();
@@ -1206,24 +912,13 @@ function homeClick(x, y) {
   walk(Math.min(164, Math.max(16, x)), Math.min(198, Math.max(132, y)));
 }
 
-function goTown() { closePanels(); loc = "town"; far = false; fx = 90; fy = 200; say("Город. Нажми на кузнеца, лавку или столб. Дважды — на базар вдали."); render(); }
-function goFarm() { closePanels(); loc = "farm"; far = false; fx = 26; fy = 72; say("Ты снова на ферме."); render(); }
-function sign(label, x, y) {
-  box("#6b3f1d", x - 2, y, 4, 15); shape("#e08a2c", [[x - 24, y - 1.5], [x - 15, y - 8], [x + 18, y - 8], [x + 18, y + 5], [x - 15, y + 5]]);
-  ctx.font = "700 8px Rubik,sans-serif"; ctx.textAlign = "center";
-  ctx.fillStyle = "#2b1a0e"; ctx.fillText(label, x + 1, y + 1);
+function goTown() {
+  closePanels(); loc = "town"; far = false; fx = 34; fy = 212; say("Город. Нажми на кузнеца, лавку или доску рейтинга. Дважды — на базар вдали.");
+  route([[90, 200]]);
 }
-function person(x, y, hair, dress, woman) {
-  oval("#0003", x, y + 1, 9, 3);
-  if (woman) { oval(hair, x, y - 20, 8, 10); shape(dress, [[x - 4, y - 15], [x + 4, y - 15], [x + 9, y], [x - 9, y]]); }
-  else box(dress, x - 7, y - 15, 14, 15);
-  oval("#f2b98a", x, y - 20, 5, 6); oval(hair, x, y - 25, 6, 3);
-  R("#222", x - 3, y - 21, 1, 2); R("#222", x + 2, y - 21, 1, 2); R("#c0392b", x - 1, y - 17, 3, 1);
-  if (!woman) oval(hair, x, y - 15, 4, 3);
-}
-function stall(x, y, color) {
-  box("#9a5426", x + 2, y, 3, 30); box("#9a5426", x + 41, y, 3, 30);
-  for (let i = 0; i < 5; i++) shape(i % 2 ? "#fff3cf" : color, [[x + i * 9.2, y], [x + i * 9.2 + 9.2, y], [x + i * 9.2 + 9.2, y + 8], [x + i * 9.2 + 4.6, y + 12], [x + i * 9.2, y + 8]]);
+function goFarm(from) {
+  closePanels(); loc = "farm"; far = false; say("Ты снова на ферме.");
+  if (from === "home") { fx = 82; fy = 66; route([[82, 74]]); } else { fx = 26; fy = 72; route([[34, 76]]); }
 }
 const dark = () => { const h = hour(); return h >= 19 || h < 6; };
 function lamp(x, y) {
@@ -1285,6 +980,764 @@ function girlSprite(x, y) {
   fbox("#8e44ad", -1.5, 0, 3, 7); oval("#f7c79c", 0, 8.5, 1.8, 2);
   ctx.restore();
 }
+// ---------- Общие детали рисунка ----------
+const phase = () => { const h = hour(); return h >= 21 || h < 6 ? "night" : h >= 19 ? "eve" : "day"; };
+// Неподвижный фон рисуем один раз и держим готовой картинкой, чтобы телефон не грелся
+const backs = {};
+function cached(name, draw) {
+  const p = phase();
+  if (!backs[name] || backs[name].p !== p) {
+    const cv = document.createElement("canvas"), main = ctx;
+    cv.width = 180 * SHARP; cv.height = 220 * SHARP;
+    ctx = cv.getContext("2d"); ctx.scale(SHARP, SHARP);
+    draw(); ctx = main; backs[name] = { p, cv };
+  }
+  ctx.drawImage(backs[name].cv, 0, 0, 180, 220);
+}
+function skyBack(H) {
+  const [a, b] = { day: ["#5fb4ff", "#dff4ff"], eve: ["#6a5aa8", "#ffb98a"], night: ["#1a2a66", "#4a63a8"] }[phase()];
+  const g = ctx.createLinearGradient(0, 0, 0, H); g.addColorStop(0, a); g.addColorStop(1, b); R(g, 0, 0, 180, H);
+  if (phase() !== "night") { oval("#fff3", 128, 11, 9, 9); oval(phase() === "eve" ? "#ff9a5a" : "#ffe566", 128, 11, 6.5, 6.5); }
+}
+function clouds(list) {
+  const t = Date.now() / 900;
+  for (const [x, y] of list) { const cx = (x + t) % 210 - 15; for (const [a, r] of [[0, 5], [7, 7], [14, 5]]) oval(phase() === "night" ? "#8fa3d6" : "#fff", cx + a, y, r, r * .6); }
+}
+function nightSky() {
+  if (phase() !== "night") return;
+  oval("#fff6c222", 128, 11, 10, 10); oval("#fff6c2", 128, 11, 5.5, 5.5); oval("#e6dba0", 126.5, 10, 1.3, 1.1); oval("#e6dba0", 130, 12.6, .9, .8);
+}
+const shade = () => { const p = phase(); if (p === "night") R("#0b154077", 0, 0, 180, 220); else if (p === "eve") R("#3a1f5c33", 0, 0, 180, 220); };
+function plaque(label, x, y) {
+  ctx.font = "700 7.5px Rubik,sans-serif"; ctx.textAlign = "center";
+  const w = ctx.measureText(label).width + 9;
+  fbox("#8c5226", x - w / 2, y - 8.5, w, 11); R("#a8662a", x - w / 2 + 1, y - 7.6, w - 2, 1); R("#6b3f1d", x - w / 2 + 1, y + .6, w - 2, .8);
+  for (const d of [-1, 1]) oval("#f2c14e", x + d * (w / 2 - 2), y - 3, .7, .7);
+  ctx.fillStyle = "#fff3cf"; ctx.fillText(label, x, y - .3);
+}
+function smoke(x, y, n) {
+  const t = Date.now() / 2600;
+  for (let k = 0; k < n; k++) { const p = (t + k / n) % 1; oval("#ffffff" + ["70", "5c", "48", "30"][Math.floor(p * 4)], x + Math.sin(p * 5 + k) * 2 + p * 3, y - p * 16, 1.6 + p * 3, 1.3 + p * 2.3); }
+}
+function flame(x, y, r) { const f = Math.sin(Date.now() / 90 + x) * r * .2; oval("#ff7b0044", x, y, r * 2, r * 2); fine("#ff7b00", [[x - r * .8, y + r * .7], [x - r * .7, y - r * .3], [x + f, y - r * 1.7], [x + r * .7, y - r * .3], [x + r * .8, y + r * .7]]); oval("#ffdd59", x + f * .4, y + r * .1, r * .42, r * .6); }
+function shingles(pts, top, bottom, c, dark1, light) {
+  // черепица внутри трапеции крыши: pts = [левый верх, правый верх, правый низ, левый низ]
+  fine(c, pts); ctx.save(); ctx.beginPath(); pts.forEach(([x, y], i) => i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)); ctx.clip();
+  for (let r = 0, y = top; y < bottom; r++, y += 4.4) for (let k = 0, x = -4 + (r % 2) * 2.6; x < 180; k++, x += 5.2) { oval(dark1, x, y + 1.1, 2.7, 3.4); oval((r * 5 + k * 3) % 11 ? c : light, x, y + .2, 2.4, 3.2); }
+  ctx.restore(); ctx.strokeStyle = INK; ctx.lineWidth = .8; ctx.beginPath(); pts.forEach(([x, y], i) => i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)); ctx.closePath(); ctx.stroke();
+}
+function rock(x, y, r, c = "#8f8c86") { oval("#0003", x, y + r * .7, r * 1.2, r * .35); fine(c, [[x - r, y + r * .6], [x - r * .8, y - r * .3], [x - r * .1, y - r * .8], [x + r * .7, y - r * .4], [x + r, y + r * .6]]); fine("#b5b2aa", [[x - r * .6, y - r * .2], [x - r * .1, y - r * .6], [x + r * .3, y - r * .3], [x - r * .2, y]]); }
+function flowerbed(x, y) { oval("#0002", x, y + 3, 9, 3); for (const [a, b, r] of [[-5, 1, 4], [5, 1, 4], [0, 0, 5]]) { oval("#23702a", x + a, y + b, r, r * .75); oval("#3f9a3a", x + a - .6, y + b - .8, r * .75, r * .5); } ["#ff4d6d", "#fff", "#ffd43b", "#c77dff", "#ff8fc0"].forEach((c, i) => { const fx1 = x - 6 + i * 3, fy1 = y - 1.6 + (i % 2) * 2; for (let k = 0; k < 5; k++) oval(c, fx1 + Math.cos(k * 1.26) * 1.1, fy1 + Math.sin(k * 1.26) * 1.1, .8, .8); oval("#f2a900", fx1, fy1, .6, .6); }); }
+function bucket(x, y) { fine("#8d99a6", [[x - 3, y - 5], [x + 3, y - 5], [x + 2.3, y], [x - 2.3, y]]); oval("#5fb8ee", x, y - 5, 2.6, .9); R("#c3ccd4", x - 2, y - 3.6, 4, .6); }
+function hen(x, y, c, seed) {
+  const t = Date.now() / 1000 + seed, peck = Math.sin(t * 2.2) > .55, d = Math.sin(t / 3) > 0 ? 1 : -1, px = x + Math.sin(t / 3) * 7;
+  ctx.save(); ctx.translate(px, y); ctx.scale(d, 1); oval("#0003", 0, .4, 4, 1.1);
+  R("#e08a2c", -1, -2, .6, 2.2); R("#e08a2c", .8, -2, .6, 2.2);
+  fine(c, [[-4.6, -7], [-2.6, -4.8], [1, -5.6], [3, -4.6], [2.4, -2], [-1.4, -1.4], [-3.6, -3]]); oval("#0002", -.6, -3.6, 1.7, 1.1);
+  ctx.translate(2.4, -5); if (peck) ctx.rotate(1.1);
+  oval(INK, .4, -1.4, 1.75, 1.95); oval(c, .4, -1.4, 1.4, 1.6); R("#e8263b", -.3, -3.9, 1.6, 1.2); fine("#f2a900", [[1.6, -1.8], [3.3, -1.2], [1.6, -.7]]); R(INK, .8, -2, .5, .6); oval("#e8263b", 1.5, .1, .5, .8);
+  ctx.restore();
+}
+// ---------- Ферма: неподвижный фон ----------
+function farmBack() {
+  oval("#a5d67a", 28, 36, 62, 17); oval("#93c968", 150, 36, 66, 18); oval("#7dbb58", 88, 42, 90, 16);
+  for (const [x, y, w] of [[34, 26, 9], [128, 25, 12], [143, 28, 9]]) { oval("#e3c65c", x, y, w * .6, 2); for (let k = 0; k < 4; k++) R("#c9a63e", x - w * .4 + k * w * .25, y - 1.3, .5, 2.6); }
+  // трава с пятнами, травинками и цветами
+  R("#6cbd3c", 0, 38, 180, 182);
+  for (let i = 0; i < 26; i++) oval(i % 2 ? "#62b135" : "#78c747", (i * 71) % 190 - 5, 44 + (i * 43) % 176, 10 + i % 5 * 2, 4 + i % 3);
+  for (let i = 0; i < 330; i++) { const x = (i * 47.3) % 180, y = 41 + (i * 89.7) % 179; R(i % 3 ? "#4f9e2c" : "#93db58", x, y, .6, 2); R(i % 3 ? "#4f9e2c" : "#93db58", x + 1.2, y + .5, .6, 1.5); }
+  // двор: утоптанная земля с неровным краем
+  const edge = [[68, 64], [96, 64], [99, 70], [134, 71], [140, 76], [172, 78], [171, 108], [168, 140], [172, 172], [168, 205], [120, 208], [60, 208], [13, 206], [9, 170], [12, 130], [9, 96], [13, 74], [40, 71], [64, 70]];
+  const blob = (color, grow) => { ctx.beginPath(); edge.forEach(([x, y], i) => { const [nx, ny] = edge[(i + 1) % edge.length], s1 = 1 + grow, X = q => 90 + (q - 90) * s1, Y = q => 138 + (q - 138) * s1; if (!i) ctx.moveTo((X(x) + X(nx)) / 2, (Y(y) + Y(ny)) / 2); else ctx.quadraticCurveTo(X(x), Y(y), (X(x) + X(nx)) / 2, (Y(y) + Y(ny)) / 2); }); ctx.closePath(); ctx.fillStyle = color; ctx.fill(); };
+  blob("#4b9128", .025); blob("#b98644", .008); blob("#dfae62", -.008);
+  for (let i = 0; i < 40; i++) oval(i % 2 ? "#d3a055" : "#e9bd76", 18 + (i * 53) % 146, 76 + (i * 31) % 126, 5 + i % 4 * 2, 1.6 + i % 3 * .6);
+  for (let i = 0; i < 90; i++) { const x = 15 + (i * 37.7) % 150, y = 74 + (i * 61.3) % 130; oval("#a87838", x, y + .4, 1, .6); oval(i % 3 ? "#c9b08a" : "#f0dcb0", x, y, .9, .6); }
+  // каменная дорожка к дому
+  for (let k = 0; k < 5; k++) { const x = 82 + (k % 2 ? 3 : -3), y = 67 + k * 3.6; oval("#8c6a3a", x, y + .6, 5, 2); oval(k % 2 ? "#cfc8b8" : "#bdb6a6", x, y, 4.6, 1.7); oval("#e2dccd", x - 1.2, y - .5, 1.8, .5); }
+  house();
+  for (const [x, y] of [[49, 68], [114, 68]]) flowerbed(x, y);
+  for (const [x, y, r] of [[5, 152, 4], [174, 141, 4.4], [170, 144, 2.6], [128, 68, 3.4]]) rock(x, y, r);
+  // колодец
+  oval("#0003", 156, 111, 19, 5);
+  fine("#8f8c86", [[141, 94], [170, 94], [168, 111], [143, 111]]);
+  for (let r = 0; r < 3; r++) for (let k = 0; k < 5; k++) fbox(["#a9a69e", "#8a867e", "#9b978e"][(r * 2 + k) % 3], 142.4 + k * 5.3 + (r % 2) * 1.2, 95.6 + r * 5.1, 4.7, 4.4);
+  oval(INK, 155.5, 94, 15.4, 5.2); oval("#bab6ab", 155.5, 94, 14.7, 4.6); oval("#14222e", 155.5, 94, 11, 3.2); oval("#2f6f96", 155.5, 95, 8.6, 1.9); oval("#bfe6ff", 152, 94.6, 2.4, .5);
+  for (const x of [143, 165]) { fbox("#9a5f2c", x, 78, 3.6, 17); R("#c4853c", x + .6, 79, .8, 15); }
+  fbox("#7a4820", 145, 84, 21, 2.4); for (let k = 0; k < 4; k++) R("#d9c08a", 152 + k * 1.8, 83.6, 1.2, 3.2); R("#d9c08a", 155.2, 87, .6, 4); fbox("#5b5b63", 168.6, 83.6, 4.4, 1.2); fbox("#5b5b63", 172, 81, 1.2, 4);
+  shingles([[148, 70], [163, 70], [175, 83], [136, 83]], 71, 83, "#c4603a", "#8a3a22", "#dd8055");
+  bucket(155.5, 95); bucket(138, 111);
+  // бочка с водой, поленница, ящик с урожаем
+  barrel(8, 102); oval("#5fb8ee", 8, 91, 3.4, 1);
+  for (const [a, b] of [[0, 0], [4.6, 0], [2.3, -4]]) { oval(INK, 168 + a, 134 + b, 2.6, 2.6); oval("#e0b070", 168 + a, 134 + b, 2.1, 2.1); oval("#b9803f", 168 + a, 134 + b, 1.1, 1.1); }
+  cave();
+  // забор
+  oval("#0002", 90, 219, 100, 2);
+  for (const y of [208, 214]) { fbox("#c4853c", -2, y, 184, 2.6); R("#e3a95c", 0, y + .4, 180, .7); }
+  for (let x = 1; x < 180; x += 11) { fine("#d9964a", [[x, 220], [x, 205.5], [x + 2.4, 202.6], [x + 4.8, 205.5], [x + 4.8, 220]]); R("#f0bd78", x + .8, 206, .8, 13); oval("#5b3a20", x + 2.4, 209.3, .5, .5); oval("#5b3a20", x + 2.4, 215.3, .5, .5); }
+}
+function house() {
+  oval("#0003", 82, 65, 40, 4);
+  // труба, стены из брёвен на каменном основании
+  fbox("#a5614a", 98, 3, 8, 16); for (let y = 5; y < 18; y += 3) R("#7a4030", 98.4, y, 7.2, .5); fbox("#8a867e", 96.8, 2, 10.4, 2.6);
+  fbox("#c98a4c", 52, 30, 60, 34);
+  for (let y = 33; y < 60; y += 4.4) { R("#a4682f", 52.4, y + 3.2, 59.2, .9); R("#e0a868", 52.4, y + .2, 59.2, .7); }
+  for (const x of [51, 109.6]) for (let y = 34; y < 60; y += 4.4) { oval(INK, x + 1.2, y + 1, 2.5, 2.2); oval("#e0b070", x + 1.2, y + 1, 2, 1.7); oval("#b9803f", x + 1.2, y + 1, .9, .8); }
+  for (let k = 0; k < 9; k++) fbox(["#a9a69e", "#8a867e", "#9b978e"][k % 3], 51.6 + k * 6.75, 60, 6.4, 4.6);
+  shingles([[66, 7], [98, 7], [120, 34], [44, 34]], 9, 35, "#c8422c", "#8a2417", "#e0654a");
+  fbox("#8c5226", 64, 5, 36, 2.8);
+  // чердачное окошко
+  oval(INK, 82, 21, 6, 6); oval("#e9d3a4", 82, 21, 5.3, 5.3); oval(dark() ? "#ffe566" : "#7fc4ea", 82, 21, 3.9, 3.9); R("#e9d3a4", 81.6, 17, .8, 8); R("#e9d3a4", 78, 20.6, 8, .8);
+  // окна со ставнями и цветами
+  for (const x of [58, 96]) {
+    for (const sx of [x - 3.4, x + 12.4]) { fbox("#3f8f6a", sx, 40.4, 3, 12); for (let y = 42; y < 52; y += 2) R("#2b6b4d", sx + .5, y, 2, .5); }
+    fbox("#fff3cf", x, 40.4, 12, 12); R(dark() ? "#ffe566" : "#7fc4ea", x + 2, 42.6, 8, 7.6); R("#fff8", x + 2.6, 43.2, 2, 4); R("#fff3cf", x + 5.5, 42.6, 1, 7.6); R("#fff3cf", x + 2, 46, 8, .8);
+    fbox("#8c5226", x - 1, 53, 14, 3.4); for (let k = 0; k < 5; k++) { oval("#3f9a3a", x + .8 + k * 2.6, 52.6, 1.6, 1.3); oval(["#ff4d6d", "#ffd43b", "#fff"][k % 3], x + .8 + k * 2.6, 51.6, .9, .9); }
+  }
+  // дверь и крыльцо
+  fbox("#fff3cf", 74.6, 42.4, 15.8, 21.6); fbox("#7a4320", 76, 44, 13, 20); for (const x of [80.2, 84.4]) R("#5b2f14", x, 44.6, .6, 19); R("#5b5b63", 76.4, 48, 5, 1); R("#5b5b63", 76.4, 58, 5, 1); oval("#f2c14e", 86.6, 55, 1, 1);
+  fbox("#bdb6a6", 72.4, 63, 20, 2.6); fbox("#d6d0c2", 74, 61.6, 17, 1.8);
+  shingles([[75, 37], [90, 37], [93.4, 42], [71.6, 42]], 37, 42, "#c8422c", "#8a2417", "#e0654a");
+  fbox("#3a3a42", 92.4, 45, 2.2, 3.4); R("#ffe566", 92.9, 45.6, 1.2, 2.2);
+}
+function cave() {
+  oval("#0004", 162, 202, 19, 4);
+  fine("#6d6a73", [[143, 202], [145, 188], [149, 179], [156, 172], [166, 171], [174, 177], [179, 187], [181, 202]]);
+  for (const [x, y, r] of [[147, 197, 4], [149, 187, 4], [154, 178, 4], [162, 174, 4.4], [170, 177, 4], [176, 186, 4], [177, 196, 4]]) rock(x, y, r, "#7d7a83");
+  for (const [x, y] of [[152, 175], [166, 172], [175, 181]]) { oval("#3f8a34", x, y, 4, 1.4); oval("#62b14c", x - .6, y - .5, 2.4, .7); }
+  ctx.beginPath(); ctx.moveTo(152, 202); ctx.lineTo(152, 192); ctx.ellipse(162, 192, 10, 10.6, 0, Math.PI, 2 * Math.PI); ctx.lineTo(172, 202); ctx.closePath(); ctx.fillStyle = "#140d1a"; ctx.fill(); ctx.strokeStyle = INK; ctx.lineWidth = .8; ctx.stroke();
+  oval("#2a1c36", 162, 200, 7, 2.4);
+  for (const x of [150.6, 170.4]) fbox("#8c5226", x, 184, 3, 18); fbox("#a8662a", 148.6, 181.4, 27, 3.4); R("#c4853c", 149.4, 182, 25, .7);
+  oval(INK, 162, 183, 3.5, 3.4); oval("#f0ead8", 162, 182.6, 3, 2.8); R("#f0ead8", 160.6, 184.4, 2.8, 1.6); for (const d of [-1.1, 1.1]) oval(INK, 162 + d, 182.7, .75, .8);
+}
+// ---------- Высокая трава ----------
+const grassMin = () => (Date.now() - (s.mown || 0)) / 60000;
+// Через сколько минут без стрижки предмет зарастает и им нельзя пользоваться
+const HIDE = { shovel: 120, shed: 240, house: 360 };
+const HIDE_NAME = { shovel: "лопату", shed: "склад", house: "дом" };
+const overgrown = k => grassMin() >= HIDE[k];
+const thicket = k => `🌿 Трава закрыла ${HIDE_NAME[k]}. Сначала постриги её косилкой.`;
+function grassH(m) {
+  const P = [[0, 0], [15, 2.5], [30, 5], [120, 10], [240, 15], [360, 20], [720, 27], [1440, 33]];
+  for (let i = 1; i < P.length; i++) if (m < P[i][0]) { const [a, x] = P[i - 1], [b, y] = P[i]; return x + (y - x) * (m - a) / (b - a); }
+  return 33;
+}
+function blade(x, y, h, i, lean) {
+  const sway = Math.sin(Date.now() / 700 + x * .15 + i) * h * .06 + lean * h, w = .7 + h * .035;
+  ctx.beginPath(); ctx.moveTo(x - w, y); ctx.quadraticCurveTo(x - w * .4 + sway * .3, y - h * .6, x + sway, y - h); ctx.quadraticCurveTo(x + w + sway * .3, y - h * .55, x + w, y); ctx.closePath();
+  ctx.fillStyle = ["#2f7a18", "#3f9422", "#57ad30", "#2a6e1c", "#74c440"][i % 5]; ctx.fill();
+  if (h > 13 && i % 6 === 0) { ctx.fillStyle = "#d9c45a"; for (let k = 0; k < 4; k++) ctx.fillRect(x + sway - .8 + (k % 2) * .9, y - h + k * 1.3 - 1, .9, 1.3); }
+}
+function patch(x1, x2, y, h, step1) {
+  for (let r = 0; r < 2; r++) for (let x = x1, i = r * 3; x <= x2; x += step1, i++) blade(x + (i * 37 % 10) / 10 * step1, y + r * 1.6 + (i * 7) % 3 * .5, h * (.72 + (i * 53 % 29) / 100) * (r ? .86 : 1), i, ((i * 31) % 11 - 5) / 60);
+}
+function tallGrass() {
+  const h = grassH(grassMin()); if (h < .3) return;
+  patch(0, 14, 78, h, 2.2); patch(166, 180, 72, Math.min(h, 20), 2.2);
+  patch(0, 9, 128, h, 2.2); patch(0, 9, 178, h, 2.2); patch(172, 180, 124, h * .8, 2.2); patch(173, 180, 166, h * .7, 2.2);
+  patch(46, 118, 68, h * 1.75, 1.7);                          // дом
+  patch(14, 50, 208, Math.min(h * 2.3, 37), 1.7); patch(52, 74, 208, Math.min(h * 2.6, 34), 1.7); // склад и лопата
+  patch(76, 114, 209, h * .55, 2.4); patch(0, 180, 219, Math.min(h * .5, 9), 2.6);
+}
+// ---------- Посадки ----------
+function plant(kind, x, y, k, done, i) {
+  const sway = Math.sin(Date.now() / 600 + i) * .4, leaf = (dx, dy, rx, ry, c) => oval(c, x + dx + sway * .4, y + dy, rx, ry);
+  oval("#2a160a66", x, y + 2.6, 5, 1.5);
+  if (k < .3) { const g = .6 + k * 1.6; R("#4fa52e", x - .4, y + 2 - 4 * g, .9, 4 * g); oval("#74c440", x - 1.7 * g, y + 1.6 - 4 * g, 1.8 * g, .9 * g); oval("#55b030", x + 1.7 * g, y + 1.2 - 4 * g, 1.8 * g, .9 * g); return; }
+  const g = .55 + Math.min(1, k) * .45;
+  if (kind === "radish") { for (const [a, l] of [[-2, 6], [0, 7.4], [2, 6]]) fine("#4aa632", [[x + a * .3, y + 1], [x + a * g + sway - 1.1, y - l * g * .6], [x + a * g * 1.3 + sway, y - l * g], [x + a * g + sway + 1.1, y - l * g * .6]]); if (done) { oval(INK, x, y + 1.6, 3.2, 2.7); oval("#d6246e", x, y + 1.6, 2.7, 2.2); oval("#ff8fc0", x - .9, y + .8, .9, .6); } return; }
+  if (kind === "sunflower") { R("#3c8f3a", x - .5 + sway * .3, y - 7 * g, 1.1, 7 * g + 2); leaf(-2.2, -1.5, 2.2, 1.1, "#4fa83a"); leaf(2.2, -3, 2.2, 1.1, "#3c8f3a"); if (done) { ctx.save(); ctx.translate(x + sway, y - 7); ctx.scale(1.2, 1.2); for (let q = 0; q < 10; q++) oval(q % 2 ? "#ffd43b" : "#f5b700", 2.7 * Math.cos(q * .63), 2.7 * Math.sin(q * .63), 1.2, 1.2); oval("#5b3214", 0, 0, 2, 2); oval("#8a5526", -.5, -.5, .8, .8); ctx.restore(); } else oval("#7dbb3a", x + sway, y - 7 * g, 1.5, 1.7); return; }
+  for (const [a, b, r] of [[-3, .6, 2.9], [3, .6, 2.9], [0, -2, 3.2], [0, 1.4, 3]]) { leaf(a * g, b * g, r * g + .5, r * .72 * g + .5, "#1f5c22"); leaf(a * g, b * g - .3, r * g, r * .66 * g, "#3a9434"); leaf(a * g - .6, b * g - .8, r * .5 * g, r * .28 * g, "#74c440"); }
+  if (!done) { if (k > .6) for (const [a, b] of [[-2, -1.6], [2.4, 0]]) { oval(kind === "berry" ? "#fff" : "#ffd43b", x + a, y + b, 1.1, 1.1); oval("#f2a900", x + a, y + b, .4, .4); } return; }
+  if (kind === "berry") for (const [a, b] of [[-3, 1.6], [2.8, 1.8], [.2, -.8]]) GOODS.berry(x + a, y + b);
+  else GOODS[kind](x, y + 1);
+}
+function plot(i, x, y) {
+  const open = i < s.beds.length, b = s.beds[i], wet = b && b.watered;
+  oval("#0002", x + 27, y + 42.6, 29, 2.2);
+  fbox("#a8662a", x - 1.6, y - 1.6, 57.2, 45.2); R("#d9964a", x - 1, y - 1, 56, .8); R("#7a4820", x - 1, y + 41.8, 56, 1.4);
+  R(!open ? "#7fae4a" : wet ? "#4a2a15" : "#9a6436", x, y, 54, 42);
+  if (!open) {
+    for (let k = 0; k < 40; k++) { const gx = x + 1.5 + (k * 13.7) % 51, gy = y + 4 + (k * 8.3) % 36; R(k % 2 ? "#5b9130" : "#a4cf66", gx, gy - 2.4, .6, 2.6); R("#5b9130", gx + 1.1, gy - 1.6, .6, 1.8); }
+    for (const d of [[[2, 4], [52, 38]], [[52, 4], [2, 38]]]) { ctx.beginPath(); ctx.moveTo(x + d[0][0], y + d[0][1]); ctx.lineTo(x + d[1][0], y + d[1][1]); ctx.strokeStyle = INK; ctx.lineWidth = 3.4; ctx.stroke(); ctx.strokeStyle = "#a8662a"; ctx.lineWidth = 2.4; ctx.stroke(); }
+    ctx.beginPath(); ctx.arc(x + 27, y + 15, 4.2, Math.PI, 0); ctx.strokeStyle = INK; ctx.lineWidth = 3; ctx.stroke(); ctx.strokeStyle = "#c3ccd4"; ctx.lineWidth = 1.7; ctx.stroke();
+    fbox("#f2c14e", x + 20, y + 15, 14, 11); R("#ffe08a", x + 20.6, y + 15.6, 12.8, 1.2); oval(INK, x + 27, y + 19.6, 1.5, 1.5); R(INK, x + 26.5, y + 20, 1, 3.4);
+    return text("Закрыто", x + 27, y + 37);
+  }
+  for (let r = 0; r < 4; r++) { const ry = y + 1.4 + r * 10.3; R(wet ? "#35200f" : "#7a4a26", x + 1, ry + 6.6, 52, 2.6); R(wet ? "#653c1f" : "#b57c48", x + 1, ry, 52, 1.6); for (let k = 0; k < 7; k++) oval(wet ? "#6f4526" : "#c08a55", x + 4 + (k * 23 + r * 11) % 48, ry + 3.6, 1.2, .6); }
+  for (const [cx, cy] of [[0, 0], [54, 0], [0, 42], [54, 42]]) fbox("#8c5226", x + cx - 2, y + cy - 2.4, 4, 4.6);
+  if (!b) return;
+  const k = wet ? (Date.now() - b.watered) / grow(b) : 0, done = ripe(b);
+  for (let n = 0; n < 6; n++) {
+    const px = x + 9.5 + (n % 3) * 17.5, py = y + 11 + Math.floor(n / 3) * 15;
+    if (!wet) { oval("#7a4a26", px, py + 1.4, 4, 1.8); oval("#b57c48", px, py + .7, 3.4, 1.2); oval("#f3d29a", px, py + .3, 1.1, .8); } else plant(b.crop, px, py, k, done, n + i * 6);
+  }
+  if (done) return text("Собирай!", x + 27, y + 40);
+  if (!wet) return text("Полей", x + 27, y + 40);
+  const left = Math.ceil((b.watered + grow(b) - Date.now()) / 1000);
+  text(`${Math.floor(left / 60)}:${String(left % 60).padStart(2, "0")}`, x + 27, y + 40);
+}
+// ---------- Предметы на ферме ----------
+function shed() {
+  oval("#0003", 33, 206, 19, 3);
+  fbox("#b5502f", 19, 186, 28, 20); for (let k = 1; k < 7; k++) R("#8a3a20", 19 + k * 4, 186.5, .5, 19); 
+  shingles([[23, 175], [43, 175], [51, 188], [15, 188]], 176, 188, "#7a5a3a", "#4f3820", "#977249");
+  fbox("#fff3cf", 26, 191, 14, 15); for (const x of [27, 33.4]) { fbox("#a8452f", x, 192, 5.7, 14); R("#fff3cf", x + .5, 198.4, 4.7, .9); } R("#f2c14e", 31.6, 199.6, .8, 2); R("#f2c14e", 33.8, 199.6, .8, 2);
+  oval(INK, 33, 182.6, 3.1, 3.1); oval("#fff3cf", 33, 182.6, 2.6, 2.6); ctx.save(); ctx.translate(33, 182.8); ctx.scale(.75, .75); GOODS.berry(0, 0); ctx.restore();
+  crate(41.6, 200.6, 8); for (let k = 0; k < 2; k++) GOODS.pumpkin && (ctx.save(), ctx.translate(43.6 + k * 4, 199.6), ctx.scale(.5, .5), GOODS.pumpkin(0, 0), ctx.restore());
+  fine("#e3cfa0", [[15, 206], [15.6, 200.5], [17.4, 199], [19.6, 200.5], [20.6, 206]]); R("#b9803f", 16, 200.4, 3.6, .8);
+}
+function drawShovelProp() {
+  oval("#7a4a26", 63, 206, 7, 2.2); oval("#a8713c", 63, 205, 5.6, 1.7);
+  if (dig) return; // когда лопата в руках, на земле её нет
+  fine("#c3ccd4", [[59.6, 196], [66.4, 196], [66, 203], [63, 206], [60, 203]]); R("#eef2f5", 60.6, 197, .9, 6); R("#8d99a6", 62.7, 196.6, .7, 7);
+  fbox("#a8662a", 62, 182, 2, 15); R("#d9964a", 62.4, 182.6, .5, 14); fbox("#8c5226", 59.4, 179.6, 7.2, 2.6);
+}
+function mower() {
+  oval("#0003", 129, 203, 11, 2.2);
+  ctx.strokeStyle = INK; ctx.lineWidth = 2.3; ctx.lineCap = "round"; ctx.beginPath(); ctx.moveTo(133, 194); ctx.lineTo(139, 183); ctx.lineTo(141.5, 183); ctx.stroke(); ctx.strokeStyle = "#8d99a6"; ctx.lineWidth = 1.2; ctx.stroke();
+  fine("#d8432f", [[119, 200], [120, 194.6], [124, 192], [134, 192], [137, 196], [137, 200]]); R("#ff7a62", 121, 194.6, 13, .9); fbox("#3a3a42", 124, 188.6, 7, 4); R("#8d8d95", 124.8, 189.4, 5.4, .7); fbox("#f2c14e", 126, 187, 3, 1.8);
+  for (const x of [122, 134]) { oval(INK, x, 200.6, 3.1, 3.1); oval("#5b5b63", x, 200.6, 2.3, 2.3); oval("#f2c14e", x, 200.6, .9, .9); }
+}
+function drawCaveEntrance() {
+  const t = Date.now();
+  if (t % 5200 > 1200 && t % 5200 < 4900) for (const d of [-2.2, 2.2]) oval("#ff4d4d", 162 + d, 193.4, .9, t % 5200 > 3000 && t % 5200 < 3140 ? .15 : .7);
+  for (const x of [148.4, 175.6]) { fbox("#6b3f1d", x - .8, 188, 1.6, 6); flame(x, 186, 1.9); }
+}
+function windmill() {
+  fine("#f0dcb4", [[34.6, 27], [35.8, 15], [40.2, 15], [41.4, 27]]); fine("#a8452f", [[35, 15], [38, 11.4], [41, 15]]); R("#6b3f1d", 37.2, 23.6, 1.8, 3.4);
+  ctx.save(); ctx.translate(38, 15.6); ctx.rotate(Date.now() / 2600);
+  for (let k = 0; k < 4; k++) { ctx.rotate(Math.PI / 2); R("#6b3f1d", -.25, -8.6, .5, 8.6); R("#fff8e0", .2, -8.4, 2, 6); R("#c9a878", .2, -5.6, 2, .3); }
+  oval(INK, 0, 0, .8, .8); ctx.restore();
+}
+function scene() {
+  cached("farmSky", () => skyBack(40)); clouds([[20, 9], [70, 4], [165, 7]]);
+  cached("farm", farmBack); windmill();
+  smoke(102, 1, 3);
+  tree(4, 6, "#2e7d32", "#55a63a"); tree(150, 4, "#d970b0", "#f6b3da"); tree(122, 20, "#2e7d32", "#55a63a");
+}
+function tree(x, y, leaf, light) {
+  const pink = leaf === "#d970b0", deep = pink ? "#a84a86" : "#1f5c22";
+  oval("#0003", x + 13, y + 32.4, 13, 3.6);
+  fine("#8c5226", [[x + 9.6, y + 17], [x + 15.4, y + 17], [x + 16.4, y + 27], [x + 21, y + 32.6], [x + 15.4, y + 31.4], [x + 13, y + 33], [x + 10.6, y + 31.4], [x + 4.6, y + 32.6], [x + 9, y + 27]]);
+  R("#b9742f", x + 10.8, y + 20, .8, 9); R("#5b3214", x + 13.6, y + 21, .7, 9); oval("#4a2a10", x + 12.6, y + 25.6, 1.1, 1.5);
+  if (x === shaking && Date.now() < shakeEnd) {
+    for (let k = 0; k < 9; k++) { ctx.save(); ctx.translate(x - 2 + k * 3.6, y + 22 + (Date.now() / 12 + k * 7) % 18); ctx.rotate(Date.now() / 150 + k); oval(k % 2 ? light : leaf, 0, 0, 1.7, .8); ctx.restore(); }
+    x += Math.round(Math.sin(Date.now() / 25) * 3);
+  }
+  const puffs = [[5.6, 14.6, 7], [20, 14.6, 7], [12.8, 7.4, 8.4], [7.6, 8.6, 6], [18.2, 8.6, 6], [12.8, 18, 7.4]];
+  for (const [a, b, r] of puffs) oval(INK, x + a, y + b, r + .8, r + .8);
+  for (const [a, b, r] of puffs) oval(deep, x + a, y + b, r, r);
+  for (const [a, b, r] of puffs) oval(leaf, x + a - .4, y + b - 1.2, r * .9, r * .82);
+  for (const [a, b, r] of [[5, 10.6, 3.2], [11, 3.6, 4], [18, 7, 3], [10.6, 12.6, 3.4], [20, 12.4, 2.6]]) oval(light, x + a, y + b, r, r * .62);
+  for (let k = 0; k < 16; k++) { const a = 1.6 + (k * 7.3) % 22, b = 3 + (k * 5.1) % 18; if (Math.hypot(a - 12.8, (b - 11.5) * 1.1) < 11.5) oval(k % 2 ? deep : light, x + a, y + b, 1.1, .6); }
+  for (const [a, b] of [[4.6, 16.6], [10, 9.6], [16, 15.4], [21, 11], [13.6, 21]]) if (pink) { for (let q = 0; q < 5; q++) oval("#fff", x + a + Math.cos(q * 1.26) * 1.1, y + b + Math.sin(q * 1.26) * 1.1, .75, .75); oval("#ffd43b", x + a, y + b, .6, .6); } else { oval(INK, x + a, y + b, 1.7, 1.7); oval("#e8364b", x + a, y + b, 1.3, 1.3); oval("#ff9aa5", x + a - .4, y + b - .4, .4, .4); }
+}
+// ---------- Фермер (по картинке пользователя, координаты картинки) ----------
+function farmer(step1, armSwing, hold) {
+  ctx.save(); ctx.scale(.088, .088); ctx.translate(-183, -470);
+  const O = "#24170d", P = (c, pts, w = 11) => { ctx.beginPath(); pts.forEach(([x, y], i) => i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)); ctx.closePath(); ctx.strokeStyle = O; ctx.lineWidth = w; ctx.lineJoin = "round"; if (w) ctx.stroke(); ctx.fillStyle = c; ctx.fill(); };
+  const B = (c, x, y, w, h, l = 11) => P(c, [[x, y], [x + w, y], [x + w, y + h], [x, y + h]], l);
+  // ноги
+  for (const [dx, k] of [[0, step1], [90, -step1]]) {
+    ctx.save(); ctx.translate(dx + k * 15, -Math.max(0, k) * 12);
+    B("#1f5a9e", 113, 372, 44, 48); P("#5f371b", [[108, 420], [162, 420], [180, 450], [180, 466], [108, 466]]); R("#c98f4f", 110, 453, 69, 10); R("#8a5a34", 120, 427, 30, 8);
+    ctx.restore();
+  }
+  // задняя рука
+  ctx.save(); ctx.translate(86, 262); ctx.rotate(armSwing * .22); ctx.translate(-86, -262);
+  B("#b83524", 71, 256, 32, 84); R("#ffd43b", 71, 292, 32, 8); oval("#f2b98a", 88, 354, 22, 22); ctx.restore();
+  // волосы сзади, рубаха, комбинезон
+  P("#7a4a26", [[104, 168], [150, 165], [152, 240], [126, 226], [104, 204]]);
+  B("#d8432f", 106, 240, 150, 134); R("#a83223", 108, 268, 146, 8);
+  P("#2f6fc0", [[128, 284], [232, 284], [232, 314], [252, 322], [252, 376], [110, 376], [110, 322], [128, 314]], 10);
+  R("#1f5a9e", 125, 240, 22, 50); R("#1f5a9e", 213, 240, 22, 50);
+  R("#4a2a10", 110, 357, 142, 14); R("#ffd43b", 168, 355, 24, 19);
+  B("#4b86d6", 151, 309, 58, 33); R("#a9cbf5", 153, 311, 54, 6);
+  oval("#ffd43b", 136, 292, 11, 11); oval("#ffd43b", 224, 292, 11, 11);
+  // лицо
+  P("#f7c79c", [[128, 160], [247, 160], [250, 208], [216, 240], [152, 240], [128, 212]]);
+  P("#fff3cf", [[158, 246], [204, 246], [181, 270]], 9);
+  oval("#f0b98f", 124, 190, 16, 20); R("#d08a66", 121, 184, 7, 14);
+  oval("#ff8f8066", 158, 208, 17, 11); oval("#ff8f8066", 236, 208, 11, 10);
+  for (const x of [173, 221]) { oval("#fff", x, 182, 14, 13); oval("#2f7a45", x + 3, 183, 10, 10); R("#fff", x + 5, 176, 5, 5); }
+  R("#dc9a72", 204, 189, 11, 15);
+  R("#b0483a", 197, 233, 24, 9); P("#6b3f1d", [[166, 226], [206, 209], [249, 226], [229, 231], [207, 222], [188, 233]], 9);
+  // шляпа
+  oval(O, 180, 136, 139, 34); oval("#e9c25a", 180, 135, 129, 24); for (const x of [72, 96, 262, 285]) R("#c9982f", x, 129, 15, 6);
+  P("#e9c25a", [[109, 128], [124, 66], [156, 41], [210, 41], [244, 66], [257, 128]]);
+  for (const x of [132, 156, 180, 204, 228]) R("#c9982f", x, 52, 6, 40);
+  P("#c0392b", [[114, 97], [251, 97], [254, 122], [110, 122]], 0); R(O, 110, 122, 146, 6);
+  R("#6a9a2a", 240, 50, 7, 56); oval("#ffd43b", 247, 35, 11, 19);
+  // передняя рука с предметом
+  ctx.translate(270, 262); ctx.rotate(hold.angle - armSwing * .22);
+  if (hold.back) { ctx.save(); ctx.translate(0, 96); ctx.scale(1 / .088, 1 / .088); hold.back(); ctx.restore(); }
+  B("#d8432f", -17, -6, 34, 88); oval("#f2b98a", 0, 96, 21, 21);
+  ctx.restore();
+}
+function man() {
+  if (loc === "farm" && inside) return;
+  const now = Date.now();
+  let moved = false;
+  if (lastFx !== null) {
+    const dx = fx - lastFx, dy = fy - lastFy;
+    if (Math.abs(dx) > .15) faceDir = dx < 0 ? -1 : 1;
+    if (Math.hypot(dx, dy) > .15) { walkPhase += .35; moved = true; }
+  }
+  lastFx = fx; lastFy = fy;
+  const swinging = loc === "dungeon" && now < atkUntil;
+  const angle = swinging ? -Math.sin((1 - (atkUntil - now) / 220) * Math.PI) * 1.15 : 0;
+  const st = busy && moved ? Math.sin(walkPhase) : 0;
+  let back = null;
+  if (loc === "dungeon") back = () => {
+    const w = eqWeapon();
+    ctx.rotate(swinging ? .9 : .4); ctx.scale(.17, .17); ctx.translate(-50, -163); drawArmed(ctx, w, true);
+  };
+  else if (water) back = () => { ctx.strokeStyle = "#5b5b63"; ctx.lineWidth = .6; ctx.beginPath(); ctx.arc(0, 3, 3, Math.PI, 0); ctx.stroke(); bucket(0, 8.4); };
+  else if (dig) back = () => { fbox("#a8662a", -.9, -13, 1.8, 18); fbox("#8c5226", -3, -14.6, 6, 2); fine("#c3ccd4", [[-3, 4], [3, 4], [2.6, 9], [0, 11.4], [-2.6, 9]]); };
+  ctx.save(); ctx.translate(fx, fy);
+  // по дороге к далёкому базару фермер уменьшается
+  if (loc === "town" && !far && fy < 116) { const k = Math.max(.24, 1 - (116 - fy) / 52 * .76); ctx.scale(k, k); }
+  oval("#0004", 0, .4, 10, 2.8); ctx.scale(faceDir, 1);
+  farmer(st, st, { angle, back }); ctx.restore();
+}
+// ---------- Город: неподвижный фон ----------
+function cottage(x, y, w, c, roof, win) {
+  fbox(c, x, y, w, 34); fine(roof, [[x - 2, y], [x + w / 2, y - 10], [x + w + 2, y]]);
+  for (const k of win) { fbox(dark() ? "#ffe566" : "#6fa8c9", x + w * k, y + 4, 4, 5); R("#fff3cf", x + w * k + 1.8, y + 4, .5, 5); }
+}
+function townBack() {
+  skyBack(60);
+  oval("#a5d67a", 20, 54, 70, 22); oval("#93c968", 160, 54, 75, 24); R("#6cbd3c", 0, 52, 180, 168);
+  cottage(1, 38, 17, "#f0dcb4", "#a8452f", [.2, .6]); cottage(163, 40, 18, "#dfe3d0", "#8a4a2c", [.2, .6]); cottage(147, 36, 15, "#e6c9a0", "#a8452f", [.36]);
+  for (let i = 0; i < 20; i++) oval(i % 2 ? "#62b135" : "#78c747", (i * 71) % 190 - 5, 66 + (i * 43) % 154, 10 + i % 5 * 2, 4 + i % 3);
+  for (let i = 0; i < 220; i++) { const x = (i * 47.3) % 180, y = 60 + (i * 89.7) % 160; R(i % 3 ? "#4f9e2c" : "#93db58", x, y, .6, 2); R(i % 3 ? "#4f9e2c" : "#93db58", x + 1.2, y + .5, .6, 1.5); }
+  // площадь: бордюр и круговая брусчатка
+  const P = [[78, 58], [102, 58], [112, 102], [168, 116], [173, 132], [173, 190], [160, 204], [126, 220], [54, 220], [20, 204], [7, 190], [7, 132], [12, 116], [66, 102]];
+  shape("#a08a66", P); ctx.save(); ctx.beginPath(); P.forEach(([x, y], i) => i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)); ctx.clip();
+  R("#a58c64", 0, 50, 180, 170);
+  for (let r = 0; r < 34; r++) for (let k = -1; k < 24; k++) { const x = k * 8.4 + (r % 2) * 4.2, y = 54 + r * 5, c = ["#dcc7a0", "#cbb389", "#d3bd95", "#c2a97f"][(r * 5 + k * 3 + 12) % 4]; oval(c, x, y, 3.9, 2.2); oval("#fff3", x - 1, y - .8, 1.6, .5); }
+  // узор вокруг центра площади
+  for (let q = 0; q < 28; q++) { const a = q / 28 * 6.283; oval(q % 2 ? "#b8694a" : "#e8d9b8", 90 + Math.cos(a) * 31, 172 + Math.sin(a) * 17, 3, 1.9); }
+  ctx.restore(); ctx.strokeStyle = "#8a867e"; ctx.lineWidth = 2; ctx.beginPath(); P.slice(2).forEach(([x, y], i) => i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)); ctx.stroke();
+}
+function townFront() {
+  smithy();
+  seedShop();
+  // доска рейтинга
+  oval("#0003", 31, 165, 17, 3); for (const x of [18, 41]) { fbox("#8c5226", x, 124, 3, 41); R("#b9742f", x + .5, 126, .7, 38); }
+  fbox("#a8662a", 14, 127, 34, 25); fbox("#d9a765", 16, 129, 30, 21); for (const y of [134, 140, 146]) R("#c08a4a", 16.4, y, 29.2, .5);
+  shingles([[17, 117], [45, 117], [51, 127], [11, 127]], 118, 127, "#3d6f8a", "#264a5e", "#5b93b0");
+  fbox("#fff8e0", 17.6, 134, 8, 12); fbox("#fff3cf", 36.6, 132.6, 8, 11); for (let k = 0; k < 4; k++) { R("#8a7a5a", 19, 137 + k * 2, 5.2, .5); R("#8a7a5a", 38, 135.4 + k * 2, 5.2, .5); } oval("#e8364b", 21.6, 134.4, .8, .8); oval("#2596e8", 40.6, 133, .8, .8);
+  fine("#ffd43b", [[27, 132], [35, 132], [34, 138], [32, 140], [30, 140], [28, 138]]); R("#ffd43b", 30.4, 140, 1.2, 3); fbox("#c9962f", 28.6, 143, 4.8, 2.2); ctx.strokeStyle = "#c9962f"; ctx.lineWidth = .9; for (const [x, a, b] of [[27, 1.6, 4.7], [35, -1.6, 1.6]]) { ctx.beginPath(); ctx.arc(x, 134.6, 1.8, a, b); ctx.stroke(); } R("#fff8", 28.4, 133, 1, 4);
+  // чаша фонтана
+  oval("#0003", 138, 176, 25, 7); oval(INK, 138, 172, 22.6, 9.6); oval("#8f8c86", 138, 172, 22, 9); 
+  for (let k = 0; k < 9; k++) { const a = .2 + k * .34; fbox(k % 2 ? "#a9a69e" : "#9b978e", 135.4 + Math.cos(a) * 19.5, 171.6 + Math.sin(a) * 7, 5.4, 4.6); }
+  oval(INK, 138, 170, 20.6, 7.8); oval("#c9c5ba", 138, 170, 20, 7.3); oval("#3d93d8", 138, 170.4, 17, 5.7); oval("#6bb8ee", 138, 171.4, 14, 3.9);
+  for (const [x, y] of [[92, 82], [103, 98], [60, 198], [118, 206]]) flowerbed(x, y);
+  // скамейка, бочки, вазон
+  fbox("#c4853c", 82, 120.6, 18, 2); fbox("#d9964a", 81, 125, 20, 2.4); for (const x of [83, 97]) fbox("#5b5b63", x, 122, 1.6, 8);
+}
+function smithy() {
+  oval("#0003", 42, 109, 42, 4);
+  fbox("#7d7b82", 7, 64, 68, 45);
+  for (let r = 0, y = 65; y < 108; r++, y += 5.4) for (let x = 7.6 - (r % 2) * 5; x < 74; x += 10) { const a = Math.max(7.6, x), b = Math.min(74.6, x + 9.4); if (b - a > 1) { fbox(["#9b99a2", "#86848d", "#a7a5ac", "#908e97"][(r * 3 + Math.round(x)) & 3], a, y, b - a, 4.8); R("#fff2", a + .6, y + .6, b - a - 1.2, .7); } }
+  fbox("#6a6870", 56, 36, 11, 26); for (let y = 39; y < 58; y += 4) R("#4c4a52", 56.4, y, 10.2, .6); fbox("#4c4a52", 54.6, 34.6, 13.8, 3);
+  // горн
+  fbox("#5b5b63", 9, 75, 28, 33); ctx.beginPath(); ctx.moveTo(12, 107); ctx.lineTo(12, 90); ctx.ellipse(23, 90, 11, 11, 0, Math.PI, 2 * Math.PI); ctx.lineTo(34, 107); ctx.closePath(); ctx.fillStyle = "#1c1216"; ctx.fill(); ctx.strokeStyle = INK; ctx.lineWidth = .8; ctx.stroke();
+  for (let k = 0; k < 8; k++) oval(k % 3 ? "#2b2024" : "#ff7b00", 14.6 + k * 2.5, 105 - k % 2 * 1.4, 1.9, 1.6);
+  // стойка с оружием и инструмент на стене
+  fbox("#6b3f1d", 60, 72, 14, 2); sword(63, 87, "#cfd8e3", "#f2c14e"); sword(70, 87, "#a8c4e0", "#8d8d95");
+  shingles([[17, 45], [65, 45], [83, 67], [-1, 67]], 46, 68, "#a83a28", "#6e2014", "#c45a44"); fbox("#6b3f1d", 15, 43.4, 52, 2.6);
+  for (const x of [4.4, 73]) { fbox("#9a5f2c", x, 66, 4.4, 43); R("#c4853c", x + .8, 67, .8, 41); fbox("#8a867e", x - 1, 106, 6.4, 3.6); }
+  // бочка для закалки
+  barrel(80, 111); oval("#5fb8ee", 80, 100, 3.4, 1);
+}
+function seedShop() {
+  oval("#0003", 142, 111, 30, 4);
+  fbox("#e9c48a", 117, 62, 49, 46); for (let x = 122; x < 166; x += 5) R("#cfa465", x, 62.6, .6, 45);
+  for (let y = 76; y < 98; y += 11) { fbox("#9a5426", 119, y, 45, 1.8); for (let k = 0; k < 8; k++) { const x = 120.6 + k * 5.4; if ((k + y) % 3) { fbox(["#fff3cf", "#bfe6f5", "#ffd6a0", "#d8f0c0"][(k + y) % 4], x, y - 6.6, 4, 6.4); oval(["#e8263b", "#f08c00", "#ffd43b", "#d6246e"][(k * 3 + y) % 4], x + 2, y - 3.2, 1.2, 1.2); } else { oval("#3f9a3a", x + 2, y - 5, 2.4, 2); fine("#c4603a", [[x, y - 3.6], [x + 4, y - 3.6], [x + 3.3, y - .1], [x + .7, y - .1]]); } } }
+  for (const x of [115, 165]) { fbox("#9a5426", x, 58, 3.4, 51); R("#c4853c", x + .6, 59, .7, 49); }
+}
+function awning(x, y, w, c, n) {
+  const xs = (q, a, b) => a + (b - a) * q, T = [x + 4, x + w - 4], D = [x - 3, x + w + 3];
+  fine(c, [[T[0], y - 8], [T[1], y - 8], [D[1], y + 4], [D[0], y + 4]]);
+  for (let k = 1; k < n; k += 2) { ctx.beginPath(); ctx.moveTo(xs(k / n, ...T), y - 7.7); ctx.lineTo(xs((k + 1) / n, ...T), y - 7.7); ctx.lineTo(xs((k + 1) / n, ...D), y + 3.8); ctx.lineTo(xs(k / n, ...D), y + 3.8); ctx.closePath(); ctx.fillStyle = "#fff3cf"; ctx.fill(); }
+  R("#fff5", x + 5, y - 7, w - 10, 1); R("#0002", x - 2, y + 2, w + 4, 2);
+  for (let k = 0; k < n; k++) { ctx.beginPath(); ctx.arc(xs((k + .5) / n, ...D), y + 4, (w + 6) / n / 2, 0, Math.PI); ctx.closePath(); ctx.fillStyle = k % 2 ? "#fff3cf" : c; ctx.fill(); ctx.strokeStyle = INK; ctx.lineWidth = .45; ctx.stroke(); }
+}
+function townNear(t) {
+  cached("town", townBack);
+  clouds([[20, 9], [75, 5], [165, 14]]);
+  bazaarFar(t);
+  cached("townFront", townFront);
+  smoke(61, 34, 4);
+  // горн и кузнец
+  oval("#ff7b0033", 23, 99, 14, 11); for (const [x, r] of [[18, 3.2], [24, 4.4], [29, 3]]) flame(x, 102, r);
+  smithSprite(46, 108);
+  fbox("#7a4820", 58, 101, 12, 8); R("#5b5b63", 58.4, 103, 11.2, 1); fine("#4b4f57", [[53, 93], [74, 93], [74, 95.6], [68, 98], [68, 101], [60, 101], [60, 98]]); R("#9aa1ad", 54, 93.4, 19, .8);
+  plaque("Кузница", 40, 42);
+  // лавка Лизы
+  awning(117, 58, 49, "#e8364b", 7); girlSprite(141, 104);
+  fbox("#c4853c", 114, 97, 54, 3); fbox("#b9742f", 116, 100, 50, 10); for (let k = 1; k < 7; k++) R("#99591f", 116 + k * 7, 100.4, .6, 9);
+  fine("#e8364b", [[131, 100], [151, 100], [151, 105], [146, 107.6], [141, 105], [136, 107.6], [131, 105]]);
+  for (const [x, k] of [[119, 0], [126, 1], [156, 2], [163, 3]]) { oval("#2f8a2f", x, 91, 3.4, 2.8); if (k === 1) GOODS.berry(x, 90); else for (let q = 0; q < 5; q++) oval(["#ff8fc0", "", "#ffd43b", "#c77dff"][k], x + Math.cos(q * 1.26) * 1.7, 89.6 + Math.sin(q * 1.26) * 1.7, 1.2, 1.2); if (k !== 1) oval("#fff2a8", x, 89.6, .9, .9); fine("#c4603a", [[x - 2.8, 92.6], [x + 2.8, 92.6], [x + 2.1, 97], [x - 2.1, 97]]); }
+  plaque("Семена", 142, 48);
+  plaque("Рейтинг", 31, 115);
+  // вода в фонтане
+  fine("#b5b2aa", [[135.6, 170], [136.6, 156], [139.4, 156], [140.4, 170]]); oval(INK, 138, 156, 9, 3); oval("#c9c5ba", 138, 155.6, 8.4, 2.5); oval("#6bb8ee", 138, 155.4, 6.6, 1.6); fine("#b5b2aa", [[136.8, 155], [137.2, 149], [138.8, 149], [139.2, 155]]);
+  for (let k = 0; k < 14; k++) { const p = (t * 1.4 + k / 14) % 1, d = k % 2 ? 1 : -1; oval("#e6f6ff", 138 + d * p * (5 + k % 4), 148 - Math.sin(p * 3.14) * 7 + p * 9, 1, 1.2); }
+  for (const d of [-7.4, -3, 3, 7.4]) for (let k = 0; k < 3; k++) { const p = (t * 1.8 + k / 3 + d) % 1; oval("#e6f6ffcc", 138 + d, 157 + p * 13, .6, 1.8); }
+  for (let k = 0; k < 2; k++) { const p = (t * .5 + k / 2) % 1; ctx.beginPath(); ctx.ellipse(138, 171, 4 + p * 12, 1.4 + p * 4, 0, 0, 7); ctx.strokeStyle = `rgba(255,255,255,${.6 - p * .6})`; ctx.lineWidth = .6; ctx.stroke(); }
+  tree(150, 108, "#d970b0", "#f6b3da"); tree(1, 166, "#2e7d32", "#55a63a");
+  garland(82, 64, 114, 58, 8, 3);
+  // горожане и голуби
+  const strolls = [["#4b86d6", "#6b3f1d", true, 17, 141], ["#c9507a", "#c9702a", true, 23, 150]];
+  strolls.forEach(([d, hair, bag, time, y], i) => { const p = (t / time + i * .4) % 2, k = p < 1 ? p : 2 - p; shopper(56 + k * 66, y, p < 1 ? 1 : -1, d, hair, bag); });
+  [[72, 208], [80, 212], [112, 192]].forEach(([x, y], i) => { const peck = Math.sin(t * 3 + i * 2) > .5 ? 1.8 : 0; oval("#0002", x, y + 2.2, 3, .8); oval("#8b96a5", x, y, 2.8, 1.8); oval("#5f6b7c", x - 1, y - .2, 1.8, 1.1); oval("#6f9a8d", x + 2.4, y - 1.8 + peck, 1.2, 1.2); R("#e08a2c", x + 3.4, y - 1.8 + peck, 1.2, .5); });
+}
+function sign(label, x, y) {
+  oval("#0003", x, y + 15, 5, 1.4); fbox("#8c5226", x - 1.8, y - 9, 3.6, 24); R("#b9742f", x - 1.1, y + 6, .8, 8);
+  fine("#e08a2c", [[x - 24, y - 1.5], [x - 15, y - 8], [x + 18, y - 8], [x + 18, y + 5], [x - 15, y + 5]]); R("#f6b35e", x - 14.6, y - 7.3, 32, .9); R("#b8641f", x - 14.6, y + 3.5, 32, .8); for (const d of [-12, 15.6]) oval("#6b3f1d", x + d, y - 1.5, .7, .7);
+  for (const [a, h] of [[-4, 4], [-2.4, 5.6], [3, 5], [4.4, 3.4]]) R("#4f9e2c", x + a, y + 15 - h, .8, h);
+  ctx.font = "700 8px Rubik,sans-serif"; ctx.textAlign = "center"; ctx.fillStyle = "#2b1a0e"; ctx.fillText(label, x + 1, y + 1.4);
+}
+// ---------- Перемещения без скачков ----------
+// Пройти по точкам, потом выполнить действие
+function route(points, done) {
+  busy = true; const [[x, y], ...rest] = points;
+  const x0 = fx, y0 = fy, t0 = performance.now(), time = Math.max(120, Math.hypot(x - x0, y - y0) * 12);
+  (function step(now) {
+    const k = Math.min(1, Math.max(0, now - t0) / time);
+    fx = x0 + (x - x0) * k; fy = y0 + (y - y0) * k; render();
+    if (k < 1) return requestAnimationFrame(step);
+    if (rest.length) return route(rest, done);
+    busy = false; if (done) done(); render();
+  })(t0);
+}
+// Короткий сдвиг, который не мешает нажимать (полосы в подземелье)
+let slideId = 0;
+function slide(x, y) {
+  const id = ++slideId, x0 = fx, y0 = fy, t0 = performance.now(), here = loc;
+  (function step(now) {
+    if (id !== slideId || loc !== here || busy) return;
+    const k = Math.min(1, Math.max(0, now - t0) / 130); fx = x0 + (x - x0) * k; fy = y0 + (y - y0) * k; if (loc !== "dungeon") render();
+    if (k < 1) requestAnimationFrame(step);
+  })(t0);
+}
+// ---------- Бой: у каждого типа босса свои приёмы ----------
+// 0 слизень: прыжок и мелкие слизни; 1 голем: лава и щит из кристаллов; 2 жнец: взмах косой, телепорт, двойники; 3 дракон: дыхание, хвост, полёт
+const kind = b => b.lvl <= 3 ? 0 : b.lvl <= 6 ? 1 : b.lvl <= 9 ? 2 : 3;
+const PHASES = [[.5, .25], [.75, .5, .25], [.66, .33], [.7, .35]]; // при какой доле здоровья включается особый приём
+const HINTS = [
+  "Слизень прыгает на твою полосу: отскочи и бей, пока он оглушён. Мелких слизней дави нажатием.",
+  "Голем закрывается щитом: разбей три кристалла. В лаве не стой.",
+  "Жнец машет косой по полосам подряд: перескочи туда, где она уже прошла. У настоящего жнеца красные глаза и есть тень.",
+  "Дракон взлетает и бьёт огнём: уклоняйся, а после посадки он открыт для ударов."
+];
+let F = null, looping = false, lastFrame = 0;
+function newFight() { F = { now: 0, last: 0, next: 1500, haz: [], bx: 90, by: 86, tx: 90, vuln: 0, count: 0, sp: null, banner: null, shake: 0, boss: rpg().boss }; }
+const note = (t, ms = 1600) => { F.banner = { t, until: F.now + ms }; };
+const pop = (t, x, y, color) => { dmgPopups.push({ text: t, x, y, until: Date.now() + 1100, color }); if (dmgPopups.length > 12) dmgPopups.shift(); };
+const enraged = b => b.hp / b.maxHp <= .3;
+const lanesHit = extra => new Set([...F.haz.filter(z => z.kind === "lava").flatMap(z => z.lanes), ...(extra || [])]);
+function hazard(lanes, warn, active, type, k = 1, wait = 0) { F.haz.push({ lanes, show: F.now + wait, at: F.now + wait + warn, end: F.now + wait + warn + active, kind: type, k, hit: 0 }); }
+// Полосы для удара; одна полоса всегда остаётся безопасной
+function pickLanes(n) {
+  const busyLanes = lanesHit(), res = new Set(), free = [0, 1, 2].filter(l => !busyLanes.has(l));
+  n = Math.min(n, free.length - 1);
+  if (n > 0 && free.includes(lane) && Math.random() < .65) res.add(lane);
+  while (res.size < n) res.add(free[Math.floor(Math.random() * free.length)]);
+  return [...res];
+}
+function hurt(k, what) {
+  const h = rpg(), b = h.boss, dmg = Math.max(1, Math.round(b.dmg * k));
+  h.hp -= dmg; F.shake = F.now + 260;
+  pop(`-${dmg} HP`, LANE_X[lane], 146, "#ff6b5e");
+  say(`${what} -${dmg} HP (осталось ${Math.max(0, h.hp)}/${h.maxHp})`);
+  save();
+  if (h.hp > 0) return;
+  const deadBossName = b.name, fee = Math.min(b.lvl * 15, s.coins); // половина награды за этого босса
+  s.coins -= fee; h.hp = 0; h.boss = null; h.paid = false; h.nextBossAt = Date.now() + BOSS_INTERVAL; F = null;
+  save();
+  leaveDungeon(`💀 Вы умерли в бою с ${deadBossName}.`);
+  openModal("💀 Вы умерли", `Вас одолел ${deadBossName}.\nНа лечение списано ${fee} монет.\nСледующий босс появится через 3 часа.`, [["🔄 Воскреснуть", () => {
+    const rh = rpg(); rh.hp = rh.maxHp; save(); render(); say(`✨ Вы воскресли (${rh.hp}/${rh.maxHp} HP).`);
+  }]]);
+}
+function stun(ms, t) { F.vuln = F.now + ms; note(t || "Оглушён! Урон ×2", ms); }
+function heal(b, part) { const n = Math.min(b.maxHp - b.hp, Math.round(b.maxHp * part)); b.hp += n; if (n) pop(`+${n}`, F.bx, F.by - 18, "#8ce99a"); }
+function endSpecial(b, pause = 700) { if (F.sp && F.sp.phase != null) b.ph = Math.max(b.ph || 0, F.sp.phase + 1); F.sp = null; F.next = F.now + pause; save(true); }
+const WHAT = { wave: ["🟢 Кислота обожгла тебя!", "🔥 Волна задела тебя!", "👻 Тень задела тебя!", "🔥 Пламя задело тебя!"], slam: "💥 Слизень придавил тебя!", lava: "🌋 Ты стоишь в лаве!", slash: "🌙 Коса задела тебя!", tail: "🐉 Хвост сбил тебя!", breath: "🔥 Дыхание дракона!", fireball: "☄️ Огненный шар!" };
+
+// Один шаг боя. Время боя своё: свёрнутая игра стоит на паузе
+function fightStep(dt) {
+  const h = rpg();
+  if (!h.boss) { F = null; trySpawnBoss(false); if (!h.boss) return; }
+  if (!F || F.boss !== h.boss) newFight();
+  const b = h.boss, K = kind(b);
+  if (dt == null) { const t = performance.now(); dt = Math.min(100, t - (F.last || t)); F.last = t; }
+  F.now += dt;
+  const now = F.now;
+  F.haz = F.haz.filter(z => now <= z.end);
+  for (const z of F.haz) if (now >= z.at && now >= z.hit && z.lanes.includes(lane)) {
+    z.hit = z.kind === "lava" ? now + 900 : Infinity;
+    hurt(z.k, z.kind === "wave" ? WHAT.wave[K] : WHAT[z.kind]);
+    if (!F) return;
+  }
+  if (F.sp) stepSpecial(b, dt); 
+  if (!F) return;
+  if (!F.sp || F.sp.type !== "jump") { F.bx += (F.tx - F.bx) * Math.min(1, dt / 90); F.by += (86 - F.by) * Math.min(1, dt / 120); }
+  if (now < F.next || now < F.vuln || F.haz.some(z => z.kind !== "lava")) return;
+  const pace = b.interval * (enraged(b) ? .8 : 1);
+  if (!F.sp) {
+    const p = b.ph || 0;
+    if (PHASES[K][p] != null && b.hp / b.maxHp <= PHASES[K][p] && b.hp > 0) return startPhase(b, K, p);
+  } else if (F.sp.type === "fly" || F.sp.type === "jump") return;
+  F.count++; F.next = now + pace;
+  const r = Math.random(), calm = !F.sp;
+  if (K === 0 && calm && r < .34) { F.sp = { type: "jump", t0: now, land: now + 850, to: lane, x0: F.bx }; hazard([lane], 850, 160, "slam"); return; }
+  if (K === 1 && calm && r < .3 && !lanesHit().size) return hazard([lane], 700, 2600, "lava", .5);
+  if (K >= 2 && calm && r < .32) {
+    const order = Math.random() < .5 ? [0, 1, 2] : [2, 1, 0], gap = K === 3 ? 320 : 360;
+    order.forEach((l, i) => hazard([l], 700, 240, K === 3 ? "tail" : "slash", 1, i * gap));
+    note(K === 3 ? "Удар хвостом!" : "Взмах косой!", 1200); F.next = now + 700 + gap * 2 + 500; return;
+  }
+  if (K === 2 && calm && F.count % 3 === 0) F.tx = LANE_X[[0, 1, 2].filter(l => LANE_X[l] !== F.tx)[Math.floor(Math.random() * 2)]];
+  const lanes = pickLanes(F.sp ? Math.max(1, b.waves - 1) : b.waves);
+  if (!lanes.length) return;
+  if (K === 3 && r > .7) hazard(lanes, 600, 800, "breath"); else hazard(lanes, 550, 400, "wave");
+}
+function startPhase(b, K, phase) {
+  const now = F.now;
+  F.tx = 90;
+  if (K === 0) { F.sp = { type: "minis", phase, list: Array.from({ length: 3 + phase }, (_, i) => ({ lane: Math.floor(Math.random() * 3), at: now + 300 + i * 850, y: 104, id: i })) }; note("Слизень делится! Дави мелких", 2400); }
+  if (K === 1) { F.sp = { type: "shield", phase, until: now + 7000, list: [0, 1, 2].map(l => ({ lane: l, y: 124 + (l % 2) * 9, hp: 3 })) }; note("Щит! Разбей кристаллы", 2600); }
+  if (K === 2) { F.sp = { type: "clones", phase, until: now + 6000, real: Math.floor(Math.random() * 3), gone: [] }; F.haz = []; note("Где настоящий жнец?", 2600); }
+  if (K === 3) {
+    const n = 5 + phase; F.sp = { type: "fly", phase, t0: now, land: now + 900 + n * 850 }; F.haz = [];
+    for (let i = 0, prev = -1; i < n; i++) { let safe = Math.floor(Math.random() * 3); if (safe === prev) safe = (safe + 1 + Math.floor(Math.random() * 2)) % 3; prev = safe; hazard([0, 1, 2].filter(l => l !== safe), 600, 230, "fireball", .8, 600 + i * 850); }
+    note("Дракон взлетел! Уклоняйся", 2600);
+  }
+  F.next = now + 1100;
+}
+function stepSpecial(b, dt) {
+  const q = F.sp, now = F.now;
+  if (q.type === "jump") {
+    const x1 = LANE_X[q.to];
+    if (now < q.land) { const k = (now - q.t0) / (q.land - q.t0); F.bx = q.x0 + (x1 - q.x0) * k; F.by = 86 + 44 * k - Math.sin(k * Math.PI) * 46; }
+    else { if (!q.done) { q.done = true; F.bx = x1; F.by = 130; F.shake = now + 200; stun(1600); q.back = now + 1600; } if (now >= q.back) { F.tx = 90; endSpecial(b, 600); } }
+  } else if (q.type === "minis") {
+    for (const m of q.list) {
+      if (m.dead || now < m.at) continue;
+      m.y += dt * .026;
+      if (m.y >= 168) { m.dead = true; if (m.lane === lane) { hurt(.6, "🟢 Мелкий слизень укусил!"); if (!F) return; } }
+    }
+    if (q.list.every(m => m.dead)) endSpecial(b);
+  } else if (q.type === "shield") {
+    if (q.list.every(c => c.hp <= 0)) { endSpecial(b); stun(2500, "Щит разбит! Урон ×2"); }
+    else if (now >= q.until) { heal(b, .06); note("Голем восстановился"); endSpecial(b); }
+  } else if (q.type === "clones") {
+    if (now >= q.until) { F.tx = F.bx = LANE_X[q.real]; heal(b, .05); note("Жнец впитал души"); endSpecial(b); }
+  } else if (q.type === "fly" && now >= q.land) { endSpecial(b); F.shake = now + 350; stun(3000, "Дракон устал! Урон ×2"); }
+}
+function moveLane(l) {
+  if (F && l !== lane) {
+    // идеальный уворот: ушёл с полосы в последний миг перед ударом
+    const near = z => F.now >= z.at - 260 && F.now < z.at;
+    const safe = !F.haz.some(z => z.lanes.includes(l) && F.now >= z.at - 260);
+    if (safe && F.haz.some(z => near(z) && z.lanes.includes(lane))) { F.vuln = Math.max(F.vuln, F.now + 1500); pop("Идеально! ×2", LANE_X[l], 136, "#ffe566"); }
+  }
+  lane = l; slide(LANE_X[l], 178);
+}
+function fightTap(x, y) {
+  const h = rpg(), b = h.boss; if (!b || !F) return false;
+  const q = F.sp;
+  if (q && q.type === "minis") { const m = q.list.find(m => !m.dead && F.now >= m.at && Math.hypot(x - LANE_X[m.lane], y - m.y) <= 14); if (m) { m.dead = true; atkUntil = Date.now() + 220; pop("Шлёп!", LANE_X[m.lane], m.y, "#8ce99a"); return true; } }
+  if (q && q.type === "shield") { const c = q.list.find(c => c.hp > 0 && Math.hypot(x - LANE_X[c.lane], y - c.y) <= 15); if (c) { c.hp--; c.flash = Date.now() + 120; atkUntil = Date.now() + 220; if (!c.hp) pop("Дзынь!", LANE_X[c.lane], c.y, "#9be7ff"); return true; } }
+  if (q && q.type === "clones") {
+    const l = LANE_X.findIndex(v => Math.abs(x - v) <= 23); if (y < 50 || y > 114 || l < 0 || q.gone.includes(l)) return false;
+    atkUntil = Date.now() + 220;
+    if (l === q.real) { F.tx = F.bx = LANE_X[l]; endSpecial(b); stun(2200, "Нашёл! Урон ×2"); hitBoss(); }
+    else { q.gone.push(l); hurt(.5, "👻 Это был двойник!"); }
+    return true;
+  }
+  if (Math.hypot(x - F.bx, y - F.by) > 32) return false;
+  if (q && q.type === "fly") return true;
+  if (q && q.type === "shield") { atkUntil = Date.now() + 220; pop("Щит!", F.bx, F.by - 10, "#9be7ff"); return true; }
+  hitBoss(); return true;
+}
+function fightLoop(t) {
+  if (loc !== "dungeon") { looping = false; return; }
+  requestAnimationFrame(fightLoop);
+  if (t - lastFrame < 28) return;
+  lastFrame = t; if (!busy) render();
+}
+// ---------- Подземелье: рисунок ----------
+const V = (color, d, lw = .8, line = INK) => { const p = new Path2D(d); ctx.fillStyle = color; ctx.fill(p); if (lw) { ctx.strokeStyle = line; ctx.lineWidth = lw; ctx.lineJoin = "round"; ctx.stroke(p); } };
+const curve = (color, lw, d) => { ctx.strokeStyle = color; ctx.lineWidth = lw; ctx.lineCap = "round"; ctx.stroke(new Path2D(d)); };
+const THEME = [
+  { wall: ["#3f5546", "#4a6450", "#35483c"], floor: ["#4c5f4d", "#445647", "#556a55"], base: "#26352b", glow: "#6be36b", dim: "#1b271f" },
+  { wall: ["#5a3f38", "#6a4a40", "#4b332e"], floor: ["#5b4740", "#4f3d38", "#665048"], base: "#2c1c19", glow: "#ff7b2e", dim: "#1f1210" },
+  { wall: ["#40395a", "#4b4369", "#352f4c"], floor: ["#4a4463", "#413b58", "#544d70"], base: "#231e36", glow: "#a06cff", dim: "#171326" },
+  { wall: ["#5a4a30", "#6a583a", "#4a3c28"], floor: ["#625238", "#564730", "#6e5d42"], base: "#2e2415", glow: "#ffcf4a", dim: "#1f180d" }
+];
+function dungeonBack(K) {
+  const C = THEME[K];
+  R(C.base, 0, 0, 180, 220);
+  for (let r = 0, y = 0; y < 66; r++, y += 7.4) for (let k = -1; k < 13; k++) { const x = k * 15 + (r % 2) * 7.5; R(C.wall[(r * 5 + k * 3 + 9) % 3], x, y, 14.3, 6.8); R("#ffffff12", x + .6, y + .5, 13, .7); if ((r * 7 + k * 5) % 11 === 0) curve(C.base, .5, `M${x + 4} ${y + 1}l2 2l-1 2l2 1.6`); }
+  // арка за боссом
+  V(C.dim, "M52 66V38Q52 14 90 14Q128 14 128 38V66Z", 1.2);
+  for (let k = 0; k <= 10; k++) { const a = Math.PI + k * Math.PI / 10, x = 90 + Math.cos(a) * 41, y = 40 + Math.sin(a) * 28; ctx.save(); ctx.translate(x, y); ctx.rotate(a + Math.PI / 2); fbox(k === 5 ? C.glow : C.wall[k % 2], -4.6, -3.6, 9.2, 7.2); ctx.restore(); }
+  for (const x of [45, 127]) for (let k = 0; k < 4; k++) fbox(C.wall[k % 2], x, 41 + k * 6.4, 8, 6);
+  const g = ctx.createRadialGradient(90, 58, 4, 90, 58, 46); g.addColorStop(0, C.glow + "66"); g.addColorStop(1, C.glow + "00"); R(g, 44, 12, 92, 60);
+  // пол плитами, три дорожки
+  R(C.dim, 0, 64, 180, 156);
+  for (let r = 0; r < 14; r++) for (let k = 0; k < 12; k++) { const x = 10 + k * 13.6 - (r % 2) * 5, y = 66 + r * 11; R(C.floor[(r * 5 + k * 7) % 3], x, y, 13, 10.4); R("#ffffff10", x + .5, y + .5, 12, .7); if ((r * 11 + k * 5) % 13 === 0) curve(C.base, .5, `M${x + 3} ${y + 2}l3 2l-1 3l3 2`); }
+  LANE_X.forEach((x, i) => {
+    R("#0003", x - 20, 100, 40, 112); ctx.strokeStyle = C.glow + "55"; ctx.lineWidth = .8; ctx.strokeRect(x - 20, 100, 40, 112);
+    for (const y of [104, 208]) for (const d of [-16, 16]) { ctx.beginPath(); ctx.moveTo(x + d, y - 2); ctx.lineTo(x + d + 2, y); ctx.lineTo(x + d, y + 2); ctx.lineTo(x + d - 2, y); ctx.closePath(); ctx.fillStyle = C.glow + "88"; ctx.fill(); }
+    ctx.beginPath(); ctx.ellipse(x, 180, 13, 5, 0, 0, 7); ctx.strokeStyle = C.glow + "66"; ctx.stroke();
+  });
+  // помост босса
+  oval("#0005", 90, 107, 47, 9); oval(INK, 90, 103, 45, 9.4); oval(C.wall[0], 90, 103, 44.2, 8.8); oval(C.floor[2], 90, 101, 44, 8); ctx.beginPath(); ctx.ellipse(90, 101, 35, 5.6, 0, 0, 7); ctx.strokeStyle = C.glow + "99"; ctx.lineWidth = .9; ctx.stroke();
+  // колонны по краям
+  for (const x of [0, 168]) { fbox(C.wall[1], x, 30, 12, 190); R("#ffffff14", x + 1.4, 31, 2, 188); for (let y = 50; y < 216; y += 22) R(C.base, x, y, 12, .8); fbox(C.wall[0], x - 2, 24, 16, 8); fbox(C.wall[0], x - 2, 207, 16, 13); }
+  const bone = (x, y) => { oval(INK, x, y, 3.4, 3.1); oval("#e8e0c8", x, y, 2.9, 2.6); R("#e8e0c8", x - 1.6, y + 1.4, 3.2, 1.8); for (const d of [-1.1, 1.1]) oval(INK, x + d, y + .2, .8, .8); curve(INK, 2.2, `M${x + 5} ${y + 3}l6 -2`); curve("#e8e0c8", 1.3, `M${x + 5} ${y + 3}l6 -2`); };
+  if (K === 0) { for (const [x, l] of [[8, 34], [30, 20], [60, 9], [122, 10], [150, 24], [172, 30]]) { curve("#2f7a3a", 1.3, `M${x} 0q3 ${l / 2} 0 ${l}`); for (let y = 4; y < l; y += 5) oval("#55a84a", x + (y % 2 ? 2 : -1), y, 1.8, 1); } for (const [x, y, r] of [[22, 196, 1], [118, 70, .8], [160, 74, 1]]) { fbox("#e8dcc0", x - 1.4 * r, y - 4 * r, 2.8 * r, 5 * r); V("#4fd0a0", `M${x - 5 * r} ${y - 3.6 * r}Q${x} ${y - 11 * r} ${x + 5 * r} ${y - 3.6 * r}Z`, .6); oval("#d8fff0", x - 1.6 * r, y - 6 * r, .9, .7); } oval("#6be36b55", 66, 206, 9, 2.6); oval("#6be36b55", 116, 150, 7, 2); }
+  if (K === 1) for (const d of ["M14 150l12 5l5 12l9 4", "M66 212l5 -14l-4 -10l6 -8", "M166 118l-10 8l2 10l-9 7", "M112 74l6 5l10 1"]) { curve("#7a1f0c", 3, d); curve("#ff7b2e", 1.6, d); curve("#ffe08a", .6, d); }
+  if (K === 2) { for (const x of [22, 158]) { V("#5a5570", `M${x - 7} 92V76Q${x} 66 ${x + 7} 76V92Z`); R("#8a84a6", x - .7, 76, 1.4, 9); R("#8a84a6", x - 3, 79, 6, 1.4); } bone(26, 200); for (const [x, y] of [[62, 72], [118, 72], [16, 104], [163, 104]]) { fbox("#e8e0c8", x - 1.2, y - 5, 2.4, 5); oval("#a06cff88", x, y - 7, 2.6, 3.4); oval("#efe2ff", x, y - 7, 1, 1.8); } }
+  if (K === 3) for (const [cx, cy, n] of [[26, 88, 26], [154, 88, 26], [22, 208, 14]]) { for (let k = 0; k < n; k++) { const a = (k * 37 % 29) / 29 * 24 - 12, y = cy - (k * 13 % 10) * (1 - Math.abs(a) / 13); oval("#7a5410", cx + a, y + .5, 2, 1.2); oval(k % 3 ? "#ffd43b" : "#ffe98a", cx + a, y, 1.8, 1); } V("#4dabf7", `M${cx - 3} ${cy - 9}l2 -2l2 2l-2 3z`, .5); V("#e8364b", `M${cx + 4} ${cy - 6}l1.6 -1.6l1.6 1.6l-1.6 2.4z`, .5); }
+  if (K !== 3) bone(156, 200 - 14);
+}
+function drawHazard(z, K) {
+  if (F.now < z.show) return;
+  const on = F.now >= z.at, k = Math.min(1, (F.now - z.show) / (z.at - z.show)), t = Date.now(), C = z.kind === "wave" ? ["#7dff5a", "#ff7b2e", "#b07cff", "#ffb02e"][K] : z.kind === "slash" ? "#d9c2ff" : z.kind === "slam" ? "#7dff5a" : "#ff8a2e";
+  for (const l of z.lanes) {
+    const x = LANE_X[l];
+    if (!on) {
+      R(C + (Math.floor(t / 90) % 2 ? "3c" : "26"), x - 19, 101, 38, 110); R(C + "66", x - 19, 211 - 110 * k, 38, 110 * k);
+      ctx.strokeStyle = C; ctx.lineWidth = 1.2; ctx.strokeRect(x - 19, 101, 38, 110);
+      const s1 = 1 + Math.sin(t / 60) * .12; ctx.save(); ctx.translate(x, 134); ctx.scale(s1, s1); fine("#ffdd59", [[0, -9], [9, 7], [-9, 7]]); ctx.fillStyle = INK; ctx.font = "700 11px Rubik,sans-serif"; ctx.textAlign = "center"; ctx.fillText("!", 0, 5.4); ctx.restore();
+      if (z.kind === "slam") oval("#0006", x, 176, 6 + 13 * k, 2 + 4 * k);
+      if (z.kind === "fireball") { const y = -10 + 180 * k * k; flame(x, y, 5); }
+      continue;
+    }
+    const p = (F.now - z.at) / (z.end - z.at);
+    ctx.save(); ctx.beginPath(); ctx.rect(x - 20, 98, 40, 116); ctx.clip();
+    if (z.kind === "lava") {
+      R("#7a1f0c", x - 19, 101, 38, 110); R("#ff6a1fdd", x - 17, 103, 34, 106);
+      for (let i = 0; i < 9; i++) { const y = 108 + i * 11.6; oval("#8a2a10", x - 11 + (i * 17) % 23 + Math.sin(t / 500 + i) * 2, y, 5, 2.4); oval("#ffd35a", x + 9 - (i * 13) % 20, y + 5, 2.4 + Math.sin(t / 160 + i), 1.6); }
+    } else if (z.kind === "slash" || z.kind === "tail") {
+      const y = 96 + p * 120; curve(C + "66", 17, `M${x - 20} ${y - 22}Q${x} ${y + 6} ${x + 20} ${y - 22}`); curve("#fff", 5, `M${x - 20} ${y - 12}Q${x} ${y + 14} ${x + 20} ${y - 12}`); R(C + "44", x - 19, 101, 38, 110);
+    } else if (z.kind === "slam") { for (let i = 1; i < 4; i++) { ctx.beginPath(); ctx.ellipse(x, 176, 9 * i * (.5 + p), 3.4 * i * (.5 + p), 0, 0, 7); ctx.strokeStyle = C; ctx.lineWidth = 2; ctx.stroke(); } }
+    else if (z.kind === "wave" && (K === 0 || K === 2)) {
+      R(C + "88", x - 19, 101, 38, 110);
+      for (let i = 0; i < 6; i++) { const y = 100 + ((i * 22 + t / 5) % 118); V(K ? "#5a3aa0" : "#3fae35", `M${x - 20} ${y + 8}q10 -14 20 -3q10 -13 20 3v7h-40z`, 0); oval(C, x - 9 + (i % 3) * 9, y + 2, 2.6, 2.2); if (K) { oval("#fff", x - 6 + (i % 3) * 8, y + 1, .9, 1.4); oval("#fff", x - 3 + (i % 3) * 8, y + 1, .9, 1.4); } else oval("#e8ffd8", x - 10 + (i % 3) * 9, y + 1, .8, .7); }
+    } else { R("#ff5a1f99", x - 19, 101, 38, 110); for (let i = 0; i < 13; i++) flame(x - 14 + (i * 11) % 29, 112 + (i * 29 + t / 4) % 100, 4 + i % 3 * 1.6); }
+    ctx.restore();
+  }
+}
+function drawSlime(b, sq, small) {
+  const c = [["#4fce48", "#2b8a34", "#a6f58d"], ["#36c7b8", "#1b7f7a", "#a4fff0"], ["#a860e6", "#66309c", "#e3bcff"]][small ? 0 : (b.lvl - 1) % 3], t = Date.now() / 260, w = 1 + Math.sin(t) * .04 + sq, h = 1 - Math.sin(t) * .05 - sq;
+  ctx.save(); ctx.translate(0, 17); ctx.scale(w, h); ctx.translate(0, -17);
+  V(c[1], "M-25 17C-30 6 -24 -4 -18 -12C-12 -21 -6 -24 0 -24C7 -24 13 -20 18 -12C24 -4 30 6 25 17C16 21 -16 21 -25 17Z", 1);
+  V(c[0], "M-23 13C-27 4 -21 -5 -16 -12C-10 -20 -5 -22 0 -22C6 -22 11 -19 16 -12C21 -5 27 4 23 13C14 9 -14 9 -23 13Z", 0);
+  if (!small) { ctx.globalAlpha = .55; curve("#f3ecd8", 2.2, "M9 10l7 -5"); oval("#f3ecd8", 9, 10, 1.7, 1.4); oval("#f3ecd8", 16, 5, 1.7, 1.4); ctx.save(); ctx.translate(-14, 12); ctx.rotate(-.9); ctx.scale(.7, .7); sword(0, 4, "#cfd8e3", "#f2c14e"); ctx.restore(); ctx.globalAlpha = 1; }
+  for (const [x, y, r] of [[-17, 3, 1.8], [18, -2, 1.5], [3, 14, 1.6], [-6, -15, 1.2]]) { oval(c[2] + "aa", x, y - (Date.now() / 300 + x) % 3, r, r); }
+  V(c[2], "M-13 -13C-9 -19 -4 -20 -2 -19C-6 -17 -10 -13 -12 -8Z", 0); oval("#ffffffcc", -14.6, -5, 1.3, 1.8);
+  for (const d of [-8, 8]) { oval(INK, d, -2, 5.1, 5.8); oval("#fff", d, -2, 4.4, 5.1); oval(INK, d + (lane - 1) * 1.3, -.8, 2.3, 3); oval("#fff", d + (lane - 1) * 1.3 - .7, -2, .8, .9); curve(INK, 1.4, d < 0 ? "M-13 -10l9 3.4" : "M13 -10l-9 3.4"); }
+  V("#3a1030", "M-8 7Q0 11 8 7Q6 15 0 15Q-6 15 -8 7Z"); fine("#fff", [[-5, 8], [-2.4, 8.8], [-3.6, 11.6]]); fine("#fff", [[5, 8], [2.4, 8.8], [3.6, 11.6]]); oval("#ff8fa3", 0, 13.4, 3, 1.1);
+  if (!small && b.lvl === 3) { V("#ffd43b", "M-10 -21L-12 -32L-5 -27L0 -35L5 -27L12 -32L10 -21Q0 -18 -10 -21Z"); oval("#e8364b", 0, -25, 1.6, 1.6); oval("#4dabf7", -7, -24, 1.1, 1.1); oval("#4dabf7", 7, -24, 1.1, 1.1); }
+  ctx.restore();
+}
+function drawGolem(b) {
+  const t = Date.now(), pulse = .5 + Math.sin(t / 240) * .5, hot = ["#ff9a2e", "#ff4e2e", "#ffe14a"][(b.lvl - 4) % 3], rockc = ["#6b5148", "#5a4a52", "#4b4650"][(b.lvl - 4) % 3], lit = ["#8a6c60", "#77646e", "#68616f"][(b.lvl - 4) % 3], arm = Math.sin(t / 420) * 2;
+  oval(hot + "33", 0, 0, 34, 27);
+  for (const d of [-1, 1]) { ctx.save(); ctx.scale(d, 1); V(rockc, "M5 12L15 11L17 21L3 21Z"); V(lit, "M6 13L13 12.4L13 15L6 16Z", 0);
+    ctx.translate(0, arm * d); V(rockc, "M16 -13L28 -10L31 1L24 5L15 -2Z"); V(lit, "M18 -11L26 -9L27 -5L18 -7Z", 0); V(rockc, "M22 4L33 3L37 13L31 20L21 18L19 10Z", 1); V(lit, "M23 6L31 5L33 10L23 11Z", 0); curve(hot, 1.5, "M22 13l5 -1l3 4M25 -8l-2 5l4 3"); ctx.restore(); }
+  V(rockc, "M-18 -14L-7 -18L8 -18L19 -13L20 4L12 14L-12 14L-20 4Z", 1.1); V(lit, "M-15 -12L-6 -15L6 -15L2 -9L-13 -6Z", 0);
+  curve("#7a1f0c", 2.8, "M-14 -5l6 4l-3 7l5 6M13 -9l-4 6l5 5l-3 8"); curve(hot, 1.4, "M-14 -5l6 4l-3 7l5 6M13 -9l-4 6l5 5l-3 8");
+  oval("#2a0f0a", 0, 0, 7.6, 7.2); oval(hot, 0, 0, 5.6 + pulse, 5.4 + pulse); oval("#fff2b0", 0, 0, 2.6 + pulse, 2.6 + pulse);
+  V(rockc, "M-10 -17L-9 -28L-3 -32L5 -31L10 -26L10 -17L4 -13L-5 -13Z", 1.1); V(lit, "M-7 -27L-2 -30L4 -29L0 -26L-7 -23Z", 0); V("#2f2426", "M-9 -28L-16 -36L-12 -24ZM9 -27L16 -36L12 -23Z");
+  for (const d of [-1, 1]) { ctx.save(); ctx.scale(d, 1); V("#fff2b0", "M1.6 -22L7 -25L7 -21L2.4 -20Z", 1.1, "#c23a10"); ctx.restore(); } V(hot, "M-6 -17L-3 -18.4L0 -17L3 -18.4L6 -17L3 -15L-3 -15Z", .7);
+  for (const [x, q] of [[-5, 0], [0, 1.4], [5, .7]]) flame(x, -33 - q, 2.6);
+  for (let k = 0; k < 7; k++) { const p = (t / 1600 + k / 7) % 1; oval("#ffb347", Math.sin(k * 9 + p * 4) * 28, 16 - p * 52, 1 - p * .6, 1 - p * .6); }
+}
+function drawReaper(b, fake) {
+  const t = Date.now() / 300, sway = Math.sin(t) * 2, eye = fake ? "#b48cff" : "#ff3d5a", c = ["#2c2342", "#3a1f3f", "#1c2744"][(b.lvl - 7) % 3], c2 = ["#46386a", "#5d3262", "#2f4070"][(b.lvl - 7) % 3];
+  ctx.save(); ctx.translate(0, Math.sin(t * .8) * 1.6);
+  for (let k = 0; k < 6; k++) { const p = (Date.now() / 1800 + k / 6) % 1; oval("#a06cff" + ["55", "44", "30", "18"][Math.floor(p * 4)], Math.sin(k * 7) * 20, 18 - p * 34, 3 + p * 3, 2 + p * 2); }
+  // коса
+  curve(INK, 3.4, "M20 20L25 -30"); curve("#8c6a48", 2.1, "M20 20L25 -30"); V("#cfd9e6", "M26 -31C12 -40 -4 -36 -14 -24C-4 -31 10 -31 25 -25Z", 1); curve("#ffffff", .8, "M22 -31C10 -36 0 -34 -8 -28");
+  V(c, `M-9 -26C-17 -14 -21 2 -24 ${17 + sway}L-17 13L-13 ${21 - sway}L-6 14L0 ${22 + sway}L6 14L12 ${21 - sway}L16 13L23 ${17 + sway}C20 0 17 -14 9 -26Z`, 1.1);
+  V(c2, "M-7 -10C-12 0 -14 8 -15 13L-10 12C-8 2 -5 -4 -3 -8ZM7 -10C11 0 13 8 14 13L10 12C8 2 5 -4 3 -8Z", 0); curve("#a06cff", .8, "M0 -8V13");
+  V(c, "M-13 -14C-14 -30 -6 -37 1 -37C9 -36 14 -28 13 -14C7 -9 -7 -9 -13 -14Z", 1.1); V("#0c0814", "M-9 -15C-10 -27 -5 -31 0 -31C6 -31 10 -26 9 -15C5 -12 -5 -12 -9 -15Z", .6);
+  V("#ece4d2", "M-6.4 -20C-6.6 -27 -3 -29 0 -29C3.4 -29 6.6 -27 6.4 -20L4 -17.6L3.6 -14L-3.6 -14L-4 -17.6Z", .6);
+  for (const d of [-2.8, 2.8]) { oval("#160c1c", d, -21.4, 2.1, 2.3); oval(eye + "66", d, -21.4, 2.8, 2.8); oval(eye, d, -21.4, 1.1, 1.2); } fine("#160c1c", [[0, -19.4], [1, -17.6], [-1, -17.6]]); for (const d of [-2, 0, 2]) R("#160c1c", d - .25, -16.4, .5, 2.2);
+  V(c, "M10 -12C17 -11 21 -7 24 -4L21 1C16 -2 12 -4 8 -5Z"); for (const d of [0, 2, 4]) curve("#ece4d2", 1.3, `M20 ${-4 + d}l4 -1`);
+  V(c, "M-10 -12C-17 -9 -21 -4 -23 2L-19 5C-16 0 -12 -4 -8 -5Z"); for (const d of [-24, -21.6, -19.4]) curve("#ece4d2", 1.2, `M${d + 2} 4l${-1} 4`);
+  oval("#a06cff55", -22, 11, 4.4, 4.4); oval("#e8d8ff", -22, 11, 1.7, 1.9);
+  ctx.restore();
+}
+function drawDragon(b, mouth) {
+  const t = Date.now(), flap = Math.sin(t / (mouth === 2 ? 110 : 330)), c = "#d9962a", d1 = "#9a5f14", lt = "#ffd977";
+  for (const d of [-1, 1]) { ctx.save(); ctx.scale(d, 1); ctx.translate(11, -8); ctx.rotate(flap * .16 - .06); V("#8a3a1c", "M0 0C10 -20 24 -27 38 -25C33 -18 35 -12 37 -4C31 -6 27 -2 25 5C20 1 15 3 12 10C9 6 4 6 0 8Z", 1); for (const q of ["M0 1L35 -23", "M3 2L36 -5", "M3 4L25 4"]) curve(d1, 1.5, q); V("#c25a2a", "M6 -6C14 -17 23 -22 33 -22L10 -4Z", 0); V("#fff3cf", "M37 -25l3 -4l-1 5z", .5); ctx.restore(); }
+  curve(INK, 8, "M12 16C28 22 38 16 34 8"); curve(c, 6.2, "M12 16C28 22 38 16 34 8"); V("#c0392b", "M34 9L30 1L38 3Z");
+  V(c, "M-15 19C-20 6 -17 -9 -8 -14L8 -14C17 -9 20 6 15 19Z", 1.1); V(lt, "M-7 19C-10 8 -9 -4 -5 -11L5 -11C9 -4 10 8 7 19Z", .6); for (let y = -7; y < 18; y += 4.4) curve("#c98f2e", .8, `M-7 ${y}Q0 ${y + 2.6} 7 ${y}`);
+  for (const d of [-1, 1]) { ctx.save(); ctx.scale(d, 1); V(c, "M9 9C17 8 20 14 18 21L7 21C6 16 6 12 9 9Z"); for (const x of [8, 11.6, 15.2]) fine("#fff3cf", [[x, 20], [x + 2.6, 20], [x + 1.3, 23]]); V("#5b3a10", "M5 -27C9 -34 15 -37 19 -36C16 -33 14 -29 11 -23Z"); V("#c0392b", "M11 -21L19 -23L15 -18L18 -15L11 -15Z"); ctx.restore(); }
+  V(c, "M-11 -15C-14 -25 -8 -31 0 -31C8 -31 14 -25 11 -15C10 -8 7 -4 0 -3C-7 -4 -10 -8 -11 -15Z", 1.1); V(lt, "M-6 -27C-3 -30 3 -30 6 -27L2 -22L-2 -22Z", 0); for (const [x, y] of [[0, -33], [-4, -31], [4, -31]]) fine("#c0392b", [[x - 1.6, y + 3], [x, y - 2], [x + 1.6, y + 3]]);
+  for (const d of [-1, 1]) { ctx.save(); ctx.scale(d, 1); V("#ffef9a", "M2.4 -17.4L9.4 -21.4L9 -16.6L4 -15.6Z", .8); oval("#e01b1b", 6.2, -17.8, .9, 1.9); curve(INK, 1.4, "M1.6 -20L10 -24"); oval("#5b2a08", 2.4, -10.6, 1, .7); ctx.restore(); }
+  if (mouth) { V("#5a0f0a", "M-7 -8Q0 -5 7 -8Q6 2 0 3Q-6 2 -7 -8Z"); for (const x of [-5, -2, 2, 5]) fine("#fff", [[x - 1, -7.4], [x + 1, -7.4], [x, -4.6]]); flame(0, 1, 3); } else { curve(INK, .9, "M-7 -7.4Q0 -4 7 -7.4"); for (const x of [-4.4, 4.4]) fine("#fff", [[x - 1, -6.6], [x + 1, -6.6], [x, -3.8]]); }
+}
+function drawBossAt(b, x, y, fake) {
+  const K = kind(b), k1 = Date.now() < hitFlash && !fake;
+  if (!fake) oval("#0006", x, Math.max(y + 18, F.sp && F.sp.type === "jump" ? 104 + (F.by - 86) * .9 : 104), 25, 5.5);
+  ctx.save(); ctx.translate(x + (k1 ? Math.sin(Date.now() / 12) * 1.6 : 0), y); if (k1) ctx.scale(1.06, .95);
+  if (enraged(b) && !fake) oval("#ff2e2e" + (Math.floor(Date.now() / 200) % 2 ? "30" : "1c"), 0, -4, 37, 33);
+  if (K === 0) drawSlime(b, F.sp && F.sp.type === "jump" ? (F.sp.done ? .12 : -.1) : 0); else if (K === 1) drawGolem(b); else if (K === 2) drawReaper(b, fake); else drawDragon(b, F.sp && F.sp.type === "fly" ? 2 : F.haz.some(z => z.kind === "breath" || z.kind === "wave") ? 1 : 0);
+  if (k1) { ctx.strokeStyle = "#fff"; ctx.lineWidth = 1.4; for (let q = 0; q < 7; q++) { const a = q * .9; ctx.beginPath(); ctx.moveTo(Math.cos(a) * 5, Math.sin(a) * 5 - 2); ctx.lineTo(Math.cos(a) * 12, Math.sin(a) * 12 - 2); ctx.stroke(); } }
+  if (F.now < F.vuln && !fake) for (let q = 0; q < 4; q++) { const a = Date.now() / 260 + q * 1.57, X = Math.cos(a) * 17, Y = -33 + Math.sin(a) * 4.4; fine("#ffe566", Array.from({ length: 10 }, (_, i) => { const r = i % 2 ? 1.3 : 3, w = i * .628; return [X + Math.sin(w) * r, Y - Math.cos(w) * r]; })); }
+  ctx.restore();
+}
+function drawDungeon() {
+  const h = rpg(), b = h.boss, K = b ? kind(b) : 2, C = THEME[K];
+  ctx.save();
+  if (F && F.now < F.shake) ctx.translate(Math.sin(Date.now() / 14) * 1.8, Math.cos(Date.now() / 17) * 1.3);
+  cached("dungeon" + K, () => dungeonBack(K));
+  for (const x of [30, 150]) { oval(C.glow + "2a", x, 44, 17 + Math.sin(Date.now() / 130 + x), 16); fbox("#3a3a42", x - 3, 49, 6, 2.4); fbox("#6b3f1d", x - 1, 50, 2, 9); flame(x, 45, 3.6); }
+  if (b && F) {
+    for (const z of F.haz) drawHazard(z, K);
+    const q = F.sp;
+    if (q && q.type === "clones") for (const l of [0, 1, 2]) { if (!q.gone.includes(l)) { ctx.globalAlpha = l === q.real ? 1 : .86; drawBossAt(b, LANE_X[l], 86, l !== q.real); ctx.globalAlpha = 1; } }
+    else if (q && q.type === "fly") { const up = Math.min(1, (F.now - q.t0) / 600, Math.max(0, (q.land - F.now) / 400)); oval("#0005", 90, 104, 26 - up * 14, 5 - up * 2.4); drawBossAt(b, 90 + Math.sin(F.now / 420) * 34 * up, 86 - up * 14); }
+    else drawBossAt(b, F.bx, F.by);
+    if (q && q.type === "shield") {
+      const p = .5 + Math.sin(Date.now() / 150) * .15; ctx.beginPath(); ctx.ellipse(F.bx, F.by - 5, 38, 34, 0, 0, 7); ctx.globalAlpha = p; ctx.fillStyle = "#4dc3ff44"; ctx.fill(); ctx.strokeStyle = "#bdf0ff"; ctx.lineWidth = 2; ctx.stroke(); ctx.globalAlpha = 1;
+      for (const c of q.list) if (c.hp > 0) { const x = LANE_X[c.lane], y = c.y + Math.sin(Date.now() / 260 + c.lane) * 1.4, hit = Date.now() < c.flash; curve("#7fdcff55", 1.4, `M${x} ${y - 8}L${F.bx} ${F.by}`); oval("#4dc3ff33", x, y, 13, 13); fine(hit ? "#fff" : "#38aee8", [[x, y - 11], [x + 6, y - 3], [x + 4, y + 8], [x - 4, y + 8], [x - 6, y - 3]]); fine(hit ? "#fff" : "#b8efff", [[x, y - 11], [x + 1.6, y - 2], [x - 1, y + 7], [x - 6, y - 3]]); for (let i = 0; i < c.hp; i++) oval("#fff", x - 3 + i * 3, y + 12, 1, 1); }
+      R("#111", 60, 99, 60, 3); R("#7fdcff", 60.5, 99.5, 59 * Math.max(0, (q.until - F.now) / 7000), 2);
+    }
+    if (q && q.type === "minis") for (const m of q.list) if (!m.dead && F.now >= m.at) { const x = LANE_X[m.lane], y = m.y - Math.abs(Math.sin(F.now / 170 + m.id)) * 5; oval("#0005", x, m.y + 7, 8, 2.2); ctx.save(); ctx.translate(x, y); ctx.scale(.4, .4); drawSlime(b, 0, true); ctx.restore(); }
+    // здоровье босса
+    const pct = Math.max(0, b.hp / b.maxHp);
+    plaque(`${b.name}  ${Math.max(0, b.hp)}/${b.maxHp}`, 90, 27);
+    fbox("#1a1218", 48, 30.6, 84, 5.6); R(enraged(b) ? "#ff8a1f" : "#e8364b", 49, 31.4, 82 * pct, 4); R("#fff4", 49, 31.6, 82 * pct, 1); for (const q1 of PHASES[K]) R("#fff3cf", 49 + 82 * q1 - .4, 31, .8, 5);
+    if (F.banner && F.now < F.banner.until) { ctx.font = "700 8.5px Rubik,sans-serif"; ctx.textAlign = "center"; ctx.lineJoin = "round"; ctx.lineWidth = 2.6; ctx.strokeStyle = INK; ctx.strokeText(F.banner.t, 90, 46); ctx.fillStyle = "#ffe566"; ctx.fillText(F.banner.t, 90, 46); }
+  } else {
+    const left = Math.max(0, Math.ceil(((h.nextBossAt || 0) - Date.now()) / 1000)), two = n => String(n).padStart(2, "0");
+    plaque(`Следующий босс: ${Math.floor(left / 3600)}:${two(Math.floor(left % 3600 / 60))}:${two(left % 60)}`, 90, 88);
+  }
+  xpBar(h);
+  ctx.restore();
+}
+function dungeonTop() {
+  const h = rpg(), hp = Math.max(0, h.hp / h.maxHp);
+  if (F && F.now < F.vuln) { ctx.beginPath(); ctx.ellipse(fx, 179, 14, 5, 0, 0, 7); ctx.strokeStyle = "#ffe566"; ctx.lineWidth = 1.4; ctx.stroke(); }
+  fbox("#1a1218", 5, 200, 50, 8); R(hp > .5 ? "#55c23a" : hp > .25 ? "#f59f00" : "#e8364b", 6, 201, 48 * hp, 6); R("#fff4", 6, 201.4, 48 * hp, 1.4);
+  ctx.font = "700 6px Rubik,sans-serif"; ctx.textAlign = "center"; ctx.fillStyle = "#fff"; ctx.fillText(`${Math.max(0, h.hp)}/${h.maxHp}`, 30, 206.2);
+  fbox("#8c5226", 138, 194, 38, 18); R("#a8662a", 139, 195, 36, 1.2); ctx.font = "700 8px Rubik,sans-serif"; ctx.fillStyle = "#fff3cf"; ctx.fillText("Выход", 157, 206);
+  const nowPop = Date.now(); dmgPopups = dmgPopups.filter(p => nowPop < p.until);
+  for (const p of dmgPopups) { const g = 1 - (p.until - nowPop) / 1100, y = p.y - g * 22; ctx.globalAlpha = Math.min(1, (1 - g) * 2); ctx.font = "700 9px Rubik,sans-serif"; ctx.lineWidth = 2.6; ctx.lineJoin = "round"; ctx.strokeStyle = INK; ctx.strokeText(p.text, p.x, y); ctx.fillStyle = p.color || "#ff4d6d"; ctx.fillText(p.text, p.x, y); ctx.globalAlpha = 1; }
+}
 // ---------- Базар ----------
 const FLAGS = ["#e8364b", "#ffd43b", "#2596e8", "#55a63a", "#8e6cff"];
 // Гирлянда: провисает между двумя точками; ночью флажки сменяются огоньками
@@ -1320,7 +1773,8 @@ function tinyPerson(x, y, dress, hair) {
 // Вид издалека: ворота, ряды шатров, толпа, дымок от жаровни
 function bazaarFar(t) {
   oval("#7dbb58", 90, 52, 47, 34); oval("#57a532", 90, 58, 44, 34); oval("#6fb844", 90, 62, 38, 34);
-  shape("#cdb188", [[76, 58], [104, 58], [114, 104], [66, 104]]); R("#cdb188", 66, 100, 49, 6);
+  { ctx.beginPath(); for (const [x, y] of [[76, 58], [104, 58], [114, 104], [66, 104]]) ctx.lineTo(x, y); ctx.closePath(); ctx.fillStyle = "#d9bd92"; ctx.fill(); }
+  for (let r = 0; r < 9; r++) for (let k = 0; k < 6; k++) { const w = 26 + r * 2.1, x = 90 - w / 2 + (k + .5 + (r % 2) * .3) * w / 6.4; oval(["#cbb389", "#c2a97f", "#e2cda6"][(r + k * 2) % 3], x, 62 + r * 4.9, w / 15, 1.7); }
   fine("#d9bd92", [[86, 24], [94, 24], [107, 60], [73, 60]]);
   for (const [x, y, w, h] of [[56, 28, 8, 8], [116, 28, 8, 8]]) { fbox("#f0dcb4", x, y - h + 4, w, h); fine("#a8452f", [[x - 1.5, y - h + 4], [x + w / 2, y - h - 1.5], [x + w + 1.5, y - h + 4]]); R(dark() ? "#ffe566" : "#5b8fb0", x + w / 2 - 1, y - h + 6.5, 2, 2.5); }
   for (let k = 0; k < 3; k++) { const p = (t / 3 + k / 3) % 1; oval("#ffffff" + ["66", "44", "33"][k], 106 + Math.sin(t + k) * 1.5, 19 - p * 12, 1.5 + p * 2, 1.2 + p * 1.6); }
@@ -1447,44 +1901,16 @@ function bazaarNear(t) {
   [[104, 190], [113, 194], [96, 197]].forEach(([x, y], i) => { const peck = Math.sin(t * 3 + i * 2) > .5 ? 1.8 : 0; oval("#0002", x, y + 2.4, 3, .8); oval("#8b96a5", x, y, 2.8, 1.8); oval("#5f6b7c", x - 1, y - .2, 1.8, 1.1); oval("#6f9a8d", x + 2.4, y - 1.8 + peck, 1.2, 1.2); R("#e08a2c", x + 3.4, y - 1.8 + peck, 1.2, .5); });
 }
 function drawTown() {
-  const grad = ctx.createLinearGradient(0, 0, 0, 60); grad.addColorStop(0, "#5fb4ff"); grad.addColorStop(1, "#dff4ff");
-  R(grad, 0, 0, 180, 60); oval("#ffe566", 158, 14, 9, 9);
   const t = Date.now() / 900;
-  for (const [x, y] of [[20, 12], [95, 7], [140, 30]]) { const cx = (x + t) % 210 - 15; for (const [a, r] of [[0, 5], [7, 7], [14, 5]]) oval("#fff", cx + a, y, r, r * .7); }
-  oval("#8fc96a", 30, 58, 70, 22); oval("#7dbb58", 155, 58, 75, 24); R("#6cbd3c", 0, 52, 180, 168);
-  for (let i = 0; i < 150; i++) R(i % 2 ? "#57a532" : "#8ad24e", (i * 47) % 180, 60 + (i * 89) % 160, 2, 1);
-  // мощёная площадь и дорога
-  shape("#cdb188", [[80, 48], [100, 48], [112, 100], [170, 122], [170, 196], [120, 220], [60, 220], [10, 196], [10, 122], [68, 100]]);
-  for (let y = 108; y < 214; y += 9) for (let x = 20 + (y % 2) * 6; x < 164; x += 13) oval("#b6996f", x, y, 4.5, 2.5);
-  if (!far) {
-    bazaarFar(t);
-    // кузница
-    box("#8d8d95", 6, 62, 70, 46); for (let y = 68; y < 106; y += 9) for (let x = 8 + (y % 2) * 5; x < 68; x += 14) R("#77777f", x, y, 11, 6);
-    box("#44444c", 58, 42, 9, 18); for (let k = 0; k < 3; k++) oval("#ddd8", 63 + Math.sin(t + k) * 3, 36 - k * 8, 4 + k, 3 + k);
-    shape("#a83a28", [[0, 66], [18, 46], [64, 46], [82, 66]]); for (let x = 12; x < 72; x += 10) R("#7c2418", x, 55, 6, 2);
-    box("#3a3a42", 12, 78, 22, 28); oval("#ff7b00", 23, 98, 8, 7); oval("#ffdd59", 23 + Math.sin(t * 9), 100, 4, 5);
-    box("#9a5426", 6, 62, 4, 48); box("#9a5426", 72, 62, 4, 48);
-    smithSprite(46, 108); box("#555", 58, 100, 14, 8); shape("#2d3436", [[54, 92], [74, 92], [68, 100], [60, 100]]);
-    text("Кузница", 40, 42);
-    // лавка с продавщицей
-    box("#f3d9a8", 116, 66, 50, 42); for (let y = 74; y < 96; y += 10) { R("#9a5426", 119, y, 44, 2); for (let x = 121; x < 160; x += 9) oval(["#e8263b", "#f08c00", "#55a63a"][(x + y) % 3], x, y - 3, 2.5, 3); }
-    stall(118, 62, "#e8364b"); girlSprite(141, 104); box("#c4701f", 116, 96, 50, 14);
-    for (let k = 0; k < 5; k++) { box("#f3d29a", 119 + k * 9.5, 91, 6, 7); oval("#55c23a", 122 + k * 9.5, 90, 2, 2); }
-    text("Семена", 141, 56);
-    // столб рейтинга
-    box("#6b3f1d", 29, 128, 4, 36); box("#f3d29a", 18, 122, 26, 20); oval("#ffd43b", 31, 130, 5, 5);
-    text("Рейтинг", 31, 118);
-    // фонтан, фонари, клумбы
-    oval("#8d8a72", 138, 172, 20, 9); oval("#4dabf7", 138, 170, 16, 6); box("#aaa78c", 136, 154, 4, 16); oval("#aaa78c", 138, 154, 8, 3);
-    for (let k = 0; k < 8; k++) { const p = (t * 2 + k / 8) % 1, d = k % 2 ? 1 : -1; oval("#dff4ff", 138 + d * p * (6 + k), 152 - Math.sin(p * 3.14) * 10 + p * 16, 1.2, 1.2); }
-        tree(150, 108, "#d970b0", "#f6b3da"); tree(2, 164, "#2e7d32", "#55a63a");
-    for (const [x, y] of [[88, 74], [104, 92], [62, 188], [168, 196], [8, 116]]) { oval("#2f8a2f", x, y, 8, 5); ["#ff4d6d", "#fff", "#ffd43b"].forEach((c, i) => oval(c, x - 4 + i * 4, y - 2 - i % 2 * 2, 1.8, 1.8)); }
-    for (let i = 0; i < 12; i++) shape(["#e8364b", "#ffd43b", "#2596e8"][i % 3], [[76 + i * 3.5, 62 + Math.sin(i / 3.5) * 6], [79 + i * 3.5, 62 + Math.sin(i / 3.5) * 6], [77.5 + i * 3.5, 68 + Math.sin(i / 3.5) * 6]]);
-  } else {
+  if (!far) townNear(t);
+  else {
+    skyBack(60); clouds([[20, 9], [95, 6], [165, 14]]);
+    oval("#8fc96a", 30, 58, 70, 22); oval("#7dbb58", 155, 58, 75, 24);
     bazaarNear(t);
   }
-  const h = hour(); if (h >= 21 || h < 6) R("#0b154077", 0, 0, 180, 220); else if (h >= 19) R("#3a1f5c33", 0, 0, 180, 220);
-  for (const [x, y] of far ? [[63, 113], [117, 113], [14, 176], [166, 176]] : [[71, 149], [113, 149]]) lamp(x, y);
+  shade(); nightSky();
+  if (!far && dark()) { oval("#ff9a1f44", 23, 99, 17, 14); for (const [x, r] of [[18, 3.2], [24, 4.4], [29, 3]]) flame(x, 102, r); }
+  for (const [x, y] of far ? [[63, 113], [117, 113], [14, 176], [166, 176]] : [[68, 150], [113, 150]]) lamp(x, y);
   sign(far ? "Назад" : "Ферма", 26, 201);
 }
 
@@ -1664,9 +2090,15 @@ function lady(start) {
 function townClick(x, y) {
   const now = Date.now(), double = now - lastTap < 500; lastTap = now;
   closePanels();
-  if (x <= 44 && y >= 190) { if (!far) return goFarm(); far = false; return render(); }
-  if (far) { if (y >= 50 && y <= 170) $("bazaar").click(); return; }
-  if (x >= 62 && x <= 120 && y <= 60) { if (!double) return say("Базар вдали. Нажми дважды, чтобы подойти."); far = true; fx = 90; fy = 200; say("Базар. Нажми на прилавок."); return render(); }
+  if (x <= 44 && y >= 190) { if (!far) return route([[34, 212]], goFarm);
+    return route([[34, 212]], () => { far = false; fx = 90; fy = 64; say("Город."); route([[90, 116], [90, 160]]); }); }
+  if (far) {
+    const st = STALLS.find(q => x >= q.x - 3 && x <= q.x + 53 && y >= q.y - 14 && y <= q.y + 48);
+    if (st) return route([[st.x + 25, st.y + (st.y > 100 ? 62 : 58)]], () => $("bazaar").click());
+    return walk(Math.min(170, Math.max(10, x)), Math.min(214, Math.max(110, y)));
+  }
+  if (x >= 62 && x <= 120 && y <= 60) { if (!double) return say("Базар вдали. Нажми дважды, чтобы подойти."); say("Иду на базар…");
+    return route([[90, 116], [90, 64]], () => { far = true; fx = 34; fy = 212; say("Базар. Нажми на прилавок."); route([[90, 204]]); }); }
   const go = (tx, ty, fn) => walk(tx, ty, "Подхожу…", () => { fn(); return "Город."; });
   if (x <= 80 && y >= 40 && y <= 110) return go(46, 130, smith);
   if (x >= 114 && y >= 50 && y <= 112) return go(141, 134, () => lady());
@@ -1684,27 +2116,29 @@ function render() {
   }
   if (loc === "home") {
     $("weather").textContent = "🏠 Дом";
-    drawHome(); drawMirror(); man();
+    drawHome(); drawMirror(); man(); homeLight();
     $("stats").textContent = `❤️ ${h.hp}/${h.maxHp} | 💰 ${s.coins} монет`;
     return;
   }
   if (loc === "dungeon") {
     const w = eqWeapon();
     $("weather").textContent = `⚔️ Ур. ${h.lvl} | [${w.rank}] ${w.name} +${w.plus || 0} (урон: ${playerDmg()})`;
+    fightStep(); if (loc !== "dungeon") return;
     drawDungeon();
-    man();
+    man(); dungeonTop();
     const sr = h.scrollsByRank || {};
-    $("stats").textContent = `❤️ ${h.hp}/${h.maxHp} | 📜 D:${sr.D || 0} | 💰 ${s.coins} монет`;
+    $("stats").textContent = `❤️ ${h.hp}/${h.maxHp} | 📜 D:${sr.D || 0} C:${sr.C || 0} B:${sr.B || 0} A:${sr.A || 0} S:${sr.S || 0} | 💰 ${s.coins} монет`;
     return;
   }
   if (raining()) s.beds.forEach(b => { if (b && !b.watered) { b.watered = Date.now(); save(); } });
   $("weather").textContent = `${SEASONS[season()]}, день ${day() % 7 + 1} из 7. ${raining() ? "🌧 Дождь" : "🌤 Без дождя"}. ${timeName(hour())}`;
   scene();
   BEDS.forEach(([x, y], i) => plot(i, x, y));
-  mower();
   shed();
   drawShovelProp();
   drawCaveEntrance();
+  hen(92, 199, "#fff8ee", 0); hen(104, 191, "#c9763a", 9);
+  tallGrass(); mower();
   sign("Город", 27, 54);
   man();
   if (raining()) {
@@ -1733,6 +2167,7 @@ function openModal(title, body, buttons) {
   $("modal").hidden = false;
 }
 
+const walk2 = (x, y, doing, done) => { say(doing); route([[x, y]], done); };
 function walk(x, y, doing, work) {
   busy = true; if (work) say("Иду…");
   const x0 = fx, y0 = fy, t0 = performance.now(), time = Math.max(250, Math.hypot(x - x0, y - y0) * 12);
@@ -1811,7 +2246,7 @@ const TIRED_TREE = [
 function shake() {
   if (!s.shake || s.shake.d !== day()) s.shake = { d: day(), n: 0 };
   if (s.shake.n >= 50) {
-    fx += fx < 90 ? 28 : -28; fy = 92;
+    const px = fx + (fx < 90 ? 28 : -28); setTimeout(() => { if (!busy) slide(px, 92); }, 500);
     const line = TIRED_TREE[Math.floor(Math.random() * TIRED_TREE.length)];
     talk(line);
     return `На сегодня хватит: 50 из 50. Дерево говорит: «${line}»`;
@@ -1824,7 +2259,7 @@ function shake() {
     seeds()[k] = 1; known()[k] = true;
     msg += `\n🎁 Выпали семена: ${EXTRA[k].icon}! Выбери их кнопкой «Сажаю».`;
   }
-  if (Math.random() < 0.005) {
+  if (Math.random() < 0.02) {
     s.pass = (s.pass || 0) + 1;
     msg += `\n🎟️ Выпал пропуск в подземелье! (Всего: ${s.pass}) — без ожидания, на нужного босса.`;
   }
@@ -1899,9 +2334,9 @@ $("scene").onmousemove = e => {
   if (x >= 116 && x <= 142 && y >= 176 && y <= 206) return say("✂️ Косилка: 5 монет за стрижку");
   if (x >= 9 && x <= 43 && y >= 45 && y <= 70) return say("🪧 В город");
   if (x >= 146 && y >= 170 && y <= 206) say((s.pass || 0) > 0 ? `⚔️ Подземелье (есть пропуск: ${s.pass})` : "⚔️ Вход в подземелье");
-  else if (x >= 54 && x <= 74 && y >= 174 && y <= 208) say(dig ? "Поставить лопату" : "🪏 Взять лопату");
+  else if (x >= 54 && x <= 74 && y >= 174 && y <= 208) say(dig ? "Поставить лопату" : overgrown("shovel") ? thicket("shovel") : "🪏 Взять лопату");
   else if (x >= 146 && y >= 170 && y <= 208) say(rpg().paid ? "⚔️ Подземелье. Вход уже оплачен." : `⚔️ Подземелье. Вход ${ENTRY} монет.`);
-  else if (x >= 16 && x <= 50 && y >= 174 && y <= 208) say("📦 Склад");
+  else if (x >= 16 && x <= 50 && y >= 174 && y <= 208) say(overgrown("shed") ? thicket("shed") : "📦 Склад");
   else if (i >= s.beds.length) say(lockText(i));
 };
 $("scene").onclick = e => {
@@ -1911,12 +2346,8 @@ $("scene").onclick = e => {
 
   if (loc === "dungeon") {
     if (x0 >= 138 && y0 >= 192) return leaveDungeon();
-    const h = rpg();
-    if (h.boss && Math.hypot(x0 - h.boss.x, y0 - h.boss.y) <= 32) return hitBoss();
-    if (x0 < 66) { lane = 0; fx = LANE_X[lane]; }
-    else if (x0 > 114) { lane = 2; fx = LANE_X[lane]; }
-    else { lane = 1; fx = LANE_X[lane]; }
-    return render();
+    if (!fightTap(x0, y0)) moveLane(x0 < 66 ? 0 : x0 > 114 ? 2 : 1);
+    return;
   }
 
   const i = at(e);
@@ -1924,7 +2355,7 @@ $("scene").onclick = e => {
   if (inside) { inside = false; say("Фермер вышел из дома."); return render(); }
   if (loc === "home") return homeClick(x0, y0);
   if (loc === "town") return townClick(x0, y0);
-  if (x0 >= 9 && x0 <= 43 && y0 >= 45 && y0 <= 70) return walk(26, 72, "Иду в город…", () => { goTown(); return "Город. Дважды нажми на базар вдали, чтобы подойти."; });
+  if (x0 >= 9 && x0 <= 43 && y0 >= 45 && y0 <= 70) return walk2(26, 72, "Иду в город…", goTown);
   if (x0 >= 146 && y0 >= 170 && y0 <= 208) {
     const h = rpg();
     trySpawnBoss(false); // новый босс только через 3 часа после победы или смерти
@@ -1933,7 +2364,7 @@ $("scene").onclick = e => {
     const go = () => walk(156, 196, "Спускаюсь в подземелье…", () => {
       if (!h.paid) { s.coins -= ENTRY; h.paid = true; save(); }
       enterDungeon();
-      return rpg().boss ? `⚔️ ${rpg().boss.name} (${rpg().boss.hp} HP)` : "Подземелье открыто.";
+      return $("msg").textContent; // подсказка по боссу
     });
     say(h.paid ? "Войти в подземелье? Вход уже оплачен." : `Войти в подземелье за ${ENTRY} монет?`);
     $("yes").onclick = () => { $("ask").hidden = true; if (!busy && loc === "farm") go(); };
@@ -1941,6 +2372,7 @@ $("scene").onclick = e => {
     return;
   }
   if (i === -1 && x0 >= 54 && x0 <= 74 && y0 >= 174 && y0 <= 208) {
+    if (!dig && overgrown("shovel")) return say(thicket("shovel"));
     if (dig) {
       dig = false;
       render();
@@ -1951,8 +2383,9 @@ $("scene").onclick = e => {
     render();
     return say("🪏 Лопата в руках! Нажми на грядку, чтобы выкопать растение.");
   }
+  if (i === -1 && x0 >= 46 && x0 <= 118 && y0 >= 8 && y0 <= 64 && overgrown("house")) return say(thicket("house"));
   if (i === -1 && x0 >= 46 && x0 <= 118 && y0 >= 8 && y0 <= 64)
-    return walk(82, 66, "Захожу в дом…", () => { goHome(); return "Уютный дом. Нажми на кровать, чтобы отдохнуть, или на дверь, чтобы выйти."; });
+    return walk2(82, 66, "Захожу в дом…", goHome);
   if ([[4, 6], [150, 4], [122, 20]].some(([tx, ty]) => x0 >= tx && x0 <= tx + 25 && y0 >= ty && y0 <= ty + 32)) {
     const who = x0 < 40 ? 4 : x0 > 148 ? 150 : 122;
     const tx = x0 < 40 ? 30 : x0 > 148 ? 160 : 134;
@@ -1967,9 +2400,12 @@ $("scene").onclick = e => {
   }
   if (i === -1 && x0 >= 116 && x0 <= 142 && y0 >= 176 && y0 <= 206) {
     if (!stage()) return say("Трава ещё не отросла.");
-    if (s.coins < 5) return say("Стрижка стоит 5 монет. Сначала продай урожай.");
-    return walk(112, 204, "Стригу траву…", () => { s.coins -= 5; s.mown = Date.now(); return "Трава подстрижена за 5 монет ✂️"; });
+    // склад зарос, а монет нет: стрижём бесплатно, иначе продать урожай было бы нельзя
+    const free = s.coins < 5 && overgrown("shed");
+    if (s.coins < 5 && !free) return say("Стрижка стоит 5 монет. Сначала продай урожай.");
+    return walk(112, 204, "Стригу траву…", () => { if (!free) s.coins -= 5; s.mown = Date.now(); return free ? "Монет не хватило, в этот раз трава подстрижена бесплатно ✂️" : "Трава подстрижена за 5 монет ✂️"; });
   }
+  if (i === -1 && x0 >= 16 && x0 <= 50 && y0 >= 174 && y0 <= 208 && overgrown("shed")) return say(thicket("shed"));
   if (i === -1 && x0 >= 16 && x0 <= 50 && y0 >= 174 && y0 <= 208)
     return walk(52, 206, "Открываю склад…", () => { showStore(); return "Склад открыт."; });
   if (i === -1) {
@@ -2303,6 +2739,10 @@ $("list").onclick = () => deal(async () => {
 
 function begin(state) {
   if (state) s = state;
+  // Разовое возмещение за сбой сохранений: свиток C тем, кто играл до исправления
+  const refund = state && !s.refundC;
+  s.refundC = true;
+  if (refund) rpg().scrollsByRank.C = (rpg().scrollsByRank.C || 0) + 1;
   loaded = true;
   ls.set("farm2_owner", SID);
   if (!s.mown) { s.mown = Date.now(); save(); }
@@ -2310,9 +2750,11 @@ function begin(state) {
   render(); send(); collect().catch(() => {});
   setInterval(() => {
     checkBossRotation();
-    if (!busy) render();
+    if (!busy && loc !== "dungeon") render();
   }, 120);
   say("Нажми на грядку, возьми лопату слева внизу или зайди в пещеру справа ⚔️");
+  if (refund) save();
+  if (refund) openModal("📜 Свиток возвращён", "Раньше сохранение могло потерять добычу. Возвращаем свиток заточки [C]: он уже в инвентаре.", [["✅ Спасибо", null]]);
 }
 if (tg) { tg.ready(); tg.expand(); }
 const parse = t => { try { return t ? JSON.parse(t) : null; } catch (e) { return null; } };
