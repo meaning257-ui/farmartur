@@ -3398,6 +3398,11 @@ $("refBtn").onclick = () => {
   ]);
 };
 const friendModal = r => { const n = friendsIn(r); if (n) openModal("👥 Друг в деле!", `${n > 1 ? `Твои друзья (${n}) уже собирают` : "Твой друг уже собирает"} урожай.\n\n🎟️ Пропуск в подземелье: +${n}\nОн лежит в инвентаре.`, [["✅ Забрать", null]]); };
+// Бот пишет только тем, кто разрешил. Спрашиваем один раз, когда игрок уже собрал хотя бы один урожай
+function askNotes() {
+  if (!user || user.allows_write_to_pm || !tg.requestWriteAccess || !tg.isVersionAtLeast || !tg.isVersionAtLeast("6.9") || ls.get("askNotes") || !Object.values(s.count || {}).some(n => n > 0)) return;
+  try { localStorage.setItem("askNotes", "1"); tg.requestWriteAccess(); } catch (e) {}
+}
 async function load() {
   if (!tg || !tg.initData) return openModal("🌾 Ферма", "Открой игру в Telegram: @fermaarturbot", []);
   if (!API) return openModal("🔧 Почти готово", "Сервер игры ещё не подключён.", []);
@@ -3405,7 +3410,7 @@ async function load() {
   try { r = await act("load", {}, true); } catch (e) { if (!frozen) openModal("📡 Нет связи", "Сервер не ответил. Твой прогресс в безопасности.", [["🔄 Повторить", load]]); return; }
   $("modal").hidden = true; label(); render(); say(paidText(r) || "Нажми на грядку, возьми лопату слева внизу или зайди в пещеру справа ⚔️");
   if (!loaded) setInterval(() => { if (!busy && loc !== "dungeon" && $("modal").hidden) render(); }, 120); // открытая табличка ставит картинку на паузу
-  loaded = true; if (r.first && ls.get("farm2")) openModal("🌱 Новый сезон!", "Все игроки начинают заново. Удачного урожая!", [["🌾 Начать", null]]); else friendModal(r);
+  loaded = true; askNotes(); if (r.first && ls.get("farm2")) openModal("🌱 Новый сезон!", "Все игроки начинают заново. Удачного урожая!", [["🌾 Начать", null]]); else friendModal(r);
 }
 if (tg) { tg.ready(); tg.expand(); }
 load();
