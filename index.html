@@ -333,12 +333,12 @@ async function falling(last) {
 // Окно после смерти. Раз в день плату за лечение можно вернуть за просмотр рекламы
 async function revive() { await act("revive"); render(); say(`✨ Вы воскресли (${s.rpg.hp}/${s.rpg.maxHp} HP).`); }
 function deathCard(r, note = "") {
-  const back = r.fee + r.half, free = AD_BLOCK && adsOn && back > 0 && s.healAd !== day();
+  const back = r.fee + r.half, free = adsOn && back > 0 && s.healAd !== day();
   openModal("💀 Вы умерли", `Вас одолел ${r.name}\nНа лечение списано ${r.fee} монет.\n${r.next}${free ? `\n\nЗа рекламу вернём ${back} монет: ${r.half ? `лечение ${r.fee} и половину входа ${r.half}` : "за лечение"}.` : ""}${note}`, [
     ["🔄 Воскреснуть", revive],
     ...(free ? [[`📺 Реклама: вернуть ${back} монет`, async () => {
       openModal("📺 Реклама", "Загружаю…", []); let seen = false, fail = "Рекламу нужно досмотреть до конца.";
-      try { seen = await watchAd(); } catch (e) { if (!e || e.error !== false) fail = "Сейчас рекламы нет."; }
+      try { seen = await watchAd("revive"); } catch (e) { if (!e || e.error !== false) fail = "Сейчас рекламы нет."; }
       if (!seen) return deathCard(r, `\n\n${fail} Попытка не сгорела.`);
       $("modal").hidden = true; const q = await act("adheal"); render(); say(`✨ Вы воскресли. Возвращено ${q.back} монет.`);
     }]] : [])
@@ -1754,7 +1754,7 @@ function showBuyback() {
   box.hidden = false;
 }
 // ---------- Колесо фортуны ----------
-const AD_BLOCK = ""; // сюда вставить blockId из partner.adsgram.ai; пока пусто, крутится только бесплатная попытка
+const AD_BLOCK = { wheel: "69312", revive: "69314" }; // номера блоков из partner.adsgram.ai. Включается реклама на сервере: ADS
 const WHEEL_RUN = 3, WHEEL_DAY = 6, WHEEL_REST = 4 * 60 * 60 * 1000; // подряд, в день, перерыв
 const WHEEL_PITY = 5; // столько вращений без свитка и пропуска, и следующее даёт их точно
 const WHEEL_RULES = [
@@ -1783,18 +1783,18 @@ const cropOpen = k => known()[k] || (count()[NEEDS[k][0]] || 0) >= NEEDS[k][1];
 const isRare = p => !!(p.pass || p.scroll);
 const pitySoon = () => (s.wheelDry || 0) >= WHEEL_PITY; // счётчик хранится отдельно и в полночь не сбрасывается
 const bonusReady = q => q.ads >= WHEEL_DAY && !q.bonus;
-let adPlaying = false, adReady = null;
+let adPlaying = false, adReady = null; const adUnits = {};
 function loadAds() {
   return adReady || (adReady = new Promise((ok, fail) => {
     const el = document.createElement("script"); el.src = "https://sad.adsgram.ai/js/sad.min.js";
-    el.onload = () => { try { ok(window.Adsgram.init({ blockId: AD_BLOCK })); } catch (e) { adReady = null; fail(e); } };
+    el.onload = () => { try { ok(window.Adsgram); } catch (e) { adReady = null; fail(e); } };
     el.onerror = () => { adReady = null; el.remove(); fail(new Error("ads")); }; document.head.append(el);
   }));
 }
 // true только если реклама досмотрена до конца
-async function watchAd() {
+async function watchAd(place) {
   adPlaying = true;
-  try { const res = await (await loadAds()).show(); return !res || res.done !== false; }
+  try { const sdk = await loadAds(), res = await (adUnits[place] || (adUnits[place] = sdk.init({ blockId: AD_BLOCK[place] }))).show(); return !res || res.done !== false; }
   finally { adPlaying = false; }
 }
 function paintWheel(c, r, turn) {
@@ -1837,20 +1837,20 @@ function showWheel() {
     if (spinning || waiting || adBlocked()) return refresh();
     waiting = true; refresh();
     let seen = false, fail = "";
-    try { seen = await watchAd(); if (!seen) fail = "Реклама не досмотрена, вращения нет. Попытка осталась."; } catch (e) { fail = e && e.error === false ? "Реклама не досмотрена, вращения нет. Попытка осталась." : "Сейчас рекламы нет. Попытка не сгорела, зайди чуть позже."; }
+    try { seen = await watchAd("wheel"); if (!seen) fail = "Реклама не досмотрена, вращения нет. Попытка осталась."; } catch (e) { fail = e && e.error === false ? "Реклама не досмотрена, вращения нет. Попытка осталась." : "Сейчас рекламы нет. Попытка не сгорела, зайди чуть позже."; }
     waiting = false;
     if (seen) spin(true);
     else { refresh(); info.textContent = fail; }
   });
-  const adBlocked = () => { const q = wheelState(); return !(AD_BLOCK && adsOn) || q.ads >= WHEEL_DAY || T() < q.until; };
+  const adBlocked = () => { const q = wheelState(); return !(adsOn) || q.ads >= WHEEL_DAY || T() < q.until; };
   function refresh() {
     const q = wheelState(), stop = spinning || waiting; shown = q.d;
     const left = Math.min(WHEEL_RUN - q.run, WHEEL_DAY - q.ads);
     free.textContent = !q.free ? "🎁 Крутить бесплатно" : bonusReady(q) ? "🎁 Бонус за 6 реклам: крутить" : "Бесплатное: завтра"; free.disabled = stop || (q.free && !bonusReady(q));
-    ad.textContent = !(AD_BLOCK && adsOn) ? "📺 За рекламу: скоро" : waiting ? "Загружаю рекламу…" : q.ads >= WHEEL_DAY ? "📺 За рекламу: завтра" : T() < q.until ? `📺 Перерыв ещё ${fmtLeft(q.until - T())}` : `📺 Крутить за рекламу (подряд: ${left})`;
+    ad.textContent = !(adsOn) ? "📺 За рекламу: скоро" : waiting ? "Загружаю рекламу…" : q.ads >= WHEEL_DAY ? "📺 За рекламу: завтра" : T() < q.until ? `📺 Перерыв ещё ${fmtLeft(q.until - T())}` : `📺 Крутить за рекламу (подряд: ${left})`;
     ad.disabled = stop || adBlocked();
     const dry = WHEEL_PITY - (s.wheelDry || 0);
-    info.textContent = spinning ? "Крутится…" : (AD_BLOCK && adsOn ? `За рекламу сегодня: ${q.ads} из ${WHEEL_DAY}${q.ads < WHEEL_DAY ? ", за все 6 бонус" : ""}` : "Одно бесплатное вращение каждый день.") + (dry > 0 ? `\n⭐ До гарантии: ${dry}` : "\n⭐ Гарантия! Сейчас точно свиток или пропуск");
+    info.textContent = spinning ? "Крутится…" : (adsOn ? `За рекламу сегодня: ${q.ads} из ${WHEEL_DAY}${q.ads < WHEEL_DAY ? ", за все 6 бонус" : ""}` : "Одно бесплатное вращение каждый день.") + (dry > 0 ? `\n⭐ До гарантии: ${dry}` : "\n⭐ Гарантия! Сейчас точно свиток или пропуск");
     shut.disabled = stop;
   }
   const timer = setInterval(() => { if (!view.isConnected) return clearInterval(timer); if (!spinning) { paint(); const q = wheelState(); if (!waiting && (q.d !== shown || (q.until && T() % 5000 < 300))) refresh(); } }, 300);
