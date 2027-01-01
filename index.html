@@ -4183,9 +4183,9 @@ $("scene").onclick = e => {
   if (x0 >= 9 && x0 <= 43 && y0 >= 45 && y0 <= 70) return walk2(26, 72, "Иду в город…", goTown);
   if (x0 >= 146 && y0 >= 170 && y0 <= 208) {
     const cave = async () => {
-      if (!rpg().boss && (rpg().nextBossAt || 0) <= T()) { busy = true; try { await act("cave"); } finally { busy = false; } }
+      const strong = () => { const h = rpg(); return !!h.boss && !h.keep && h.boss.lvl > h.lvl + 2; }; if (!rpg().boss && (rpg().nextBossAt || 0) <= T() || strong() && (rpg().boss.rotateAt || 0) <= T()) { busy = true; try { await act("cave"); } finally { busy = false; } }
       const h = rpg();
-      if (!h.boss && phase() === "night") { foundEgg(2); const m = Math.ceil((h.nextBossAt - T()) / 60000); return say(`👀 Табличка на пещере: «Закрыто. Приходи через ${m} мин. С уважением, дракон».` + (s.pass > 0 ? " Или используй пропуск в инвентаре." : "")); }
+      if (strong()) return say(`⛔ ${h.boss.name} слишком силён! На ${h.lvl} уровне доступны боссы до ${h.lvl + 2} уровня.\nДругой придёт через ${Math.max(1, Math.ceil((h.boss.rotateAt - T()) / 60000))} мин.` + (s.pass > 0 ? " Или используй пропуск в инвентаре." : "")); if (!h.boss && phase() === "night") { foundEgg(2); const m = Math.ceil((h.nextBossAt - T()) / 60000); return say(`👀 Табличка на пещере: «Закрыто. Приходи через ${m} мин. С уважением, дракон».` + (s.pass > 0 ? " Или используй пропуск в инвентаре." : "")); }
       if (!h.boss) return say(`Босс появится через ${Math.ceil((h.nextBossAt - T()) / 60000)} мин.` + (s.pass > 0 ? " Или используй пропуск в инвентаре." : ""));
       if (!h.paid && s.coins < ENTRY) return say(`Вход в подземелье стоит ${ENTRY} монет. У тебя ${s.coins}.`);
       say(h.paid ? "Войти в подземелье? Вход уже оплачен." : `Войти в подземелье за ${ENTRY} монет?`);
