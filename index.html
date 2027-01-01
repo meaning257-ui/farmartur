@@ -117,7 +117,7 @@ button#music{position:absolute;top:6px;right:6px;z-index:5;width:38px;height:38p
 <div id="app">
   <p id="weather"></p>
   <div id="stage"><canvas id="scene" width="1080" height="1320" role="img"></canvas><button id="music" aria-label="Музыка">🎵</button></div>
-  <p id="msg" aria-live="polite">Посади клубнику, полей и подожди 5 минут.</p>
+  <p id="msg" aria-live="polite">Посади клубнику, полей и собери урожай.</p>
   <div id="ask" hidden><button id="yes">✅ Войти</button> <button onclick="this.parentNode.hidden = true">✖ Остаться</button></div>
   <div id="store" hidden><div id="goods"></div><button id="sell">Продать всё оптом</button>
     <div id="offer" hidden><input id="price" type="number" min="1" max="999" inputmode="numeric" placeholder="Цена в монетах"><button id="list">Выставить на рынок</button> <button id="toShelf">⬇️ В погреб</button></div>
@@ -4455,7 +4455,7 @@ const dishPrice = k => k === "jam" ? 20 : Math.round(Object.entries(DISHES[k][2]
 const dishes = () => s.dishes || (s.dishes = {});
 const buff = () => s.buff && s.buff.until > T() ? s.buff : null;
 const buffOn = t => { const b = buff(); return !b ? 0 : b.t === t ? b.v : t === "grow" && b.t === "fast" && b.v > 1 ? b.v : 0; }; // крепкий кофе бодрит и грядки
-const ripened = b => { if (buffOn("grow")) b.f = 1 - buffOn("grow") / 100; else delete b.f; return b; }; // скорость запоминается в момент полива
+const ripened = b => { if (b.crop === "berry" && (count().berry || 0) < 4) b.f = .2; else if (buffOn("grow")) b.f = 1 - buffOn("grow") / 100; else delete b.f; return b; }; // скорость запоминается в момент полива
 function shopSlot() { const r = s.shopRotation || { pair: [], qty: {}, slot: 0 }; return { ...r, leftMs: Math.max(0, (r.slot + 1) * SHOP_PAIR_MS - T()) }; }
 function fmtLeft(ms) {
   const totalSec = Math.ceil(ms / 1000);
