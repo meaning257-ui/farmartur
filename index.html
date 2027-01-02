@@ -1201,50 +1201,100 @@ function tree(x, y, leaf, light) {
   for (let k = 0; k < 16; k++) { const a = 1.6 + (k * 7.3) % 22, b = 3 + (k * 5.1) % 18; if (Math.hypot(a - 12.8, (b - 11.5) * 1.1) < 11.5) oval(k % 2 ? deep : light, x + a, y + b, 1.1, .6); }
   for (const [a, b] of [[4.6, 16.6], [10, 9.6], [16, 15.4], [21, 11], [13.6, 21]]) if (pink) { for (let q = 0; q < 5; q++) oval("#fff", x + a + Math.cos(q * 1.26) * 1.1, y + b + Math.sin(q * 1.26) * 1.1, .75, .75); oval("#ffd43b", x + a, y + b, .6, .6); } else if (!SNOW) { oval(INK, x + a, y + b, 1.7, 1.7); oval("#e8364b", x + a, y + b, 1.3, 1.3); oval("#ff9aa5", x + a - .4, y + b - .4, .4, .4); }
 }
-// ---------- Фермер (по картинке пользователя, координаты картинки) ----------
+// ---------- Фермер: мягкие формы, мимика, живые мелочи. Точки рук, пояса и сапог прежние, вещи садятся как раньше ----------
+const FP = new Map(), fpath = d => FP.get(d) || (FP.set(d, new Path2D(d)), FP.get(d));
 function farmer(step1, armSwing, hold) {
-  ctx.save(); ctx.scale(.088, .088); ctx.translate(-183, -470);
-  const O = "#24170d", P = (c, pts, w = 11) => { ctx.beginPath(); pts.forEach(([x, y], i) => i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)); ctx.closePath(); ctx.strokeStyle = O; ctx.lineWidth = w; ctx.lineJoin = "round"; if (w) ctx.stroke(); ctx.fillStyle = look && look[c] || c; ctx.fill(); }, on = k => outfit && outfit[k] ? outfit[k].rank : "";
-  const B = (c, x, y, w, h, l = 11) => P(c, [[x, y], [x + w, y], [x + w, y + h], [x, y + h]], l);
+  ctx.save(); ctx.scale(.088, .088); ctx.translate(-183, -470); ctx.lineJoin = ctx.lineCap = "round";
+  const O = "#24170d", SK = "#f7c79c", SK2 = "#dd9a6c", HR = "#6b3f1d", t = T(), C = c => look && look[c] || c, on = k => outfit && outfit[k] ? outfit[k].rank : "";
+  const Z = (c, d, w = 11) => { const p = fpath(d); if (w) { ctx.strokeStyle = O; ctx.lineWidth = w; ctx.stroke(p); } ctx.fillStyle = C(c); ctx.fill(p); };
+  const S = (c, d, w = 5, a = 1) => { ctx.globalAlpha = a; ctx.strokeStyle = C(c); ctx.lineWidth = w; ctx.stroke(fpath(d)); ctx.globalAlpha = 1; };
+  const E = (c, x, y, a, b = a, w = 0) => { if (w) oval(O, x, y, a + w, b + w); oval(c, x, y, a, b); };
+  const walk = !!(step1 || armSwing), calm = !walk && !hold.back && !hold.angle && loc !== "dungeon", sn = loc === "dungeon" ? -1 : season(), bare = !on("armor"), sleepy = calm && dark();
+  const br = walk ? Math.abs(step1) * -7 : Math.sin(t / 620) * 2.4, beat = (p, l) => { const k = t % p / l; return k < 1 ? Math.sin(k * Math.PI) : 0; };
   // ноги
   for (const [dx, k] of [[0, step1], [90, -step1]]) {
-    ctx.save(); ctx.translate(dx + k * 15, -Math.max(0, k) * 12);
-    B("#1f5a9e", 113, 372, 44, 48); P("#5f371b", [[108, 420], [162, 420], [180, 450], [180, 466], [108, 466]]); R("#c98f4f", 110, 453, 69, 10); R("#8a5a34", 120, 427, 30, 8); if (on("boots")) gearArt("boots", on("boots"));
+    ctx.save(); ctx.translate(dx + k * 17, -Math.max(0, k) * 14);
+    Z("#1f5a9e", "M110 364H160Q164 396 160 424H110Q106 396 110 364Z"); S("#4b86d6", "M120 376Q117 394 119 408", 6, .8); Z("#4b86d6", "M107 408Q135 416 163 408V422Q135 430 107 422Z", 6);
+    if (!dx) { Z("#e9a13b", "M122 380L148 378L150 400L124 402Z", 5); S("#8a5a1c", "M127 384l4 1M140 383l4 0M129 397l4 0M142 395l4 0", 3); }
+    Z("#7a4a26", "M108 426Q107 418 114 418H156Q163 418 162 426Q164 438 180 441Q194 446 192 462H106Z"); S("#a86b38", "M116 428Q114 440 116 450", 6); S("#b9793f", "M166 447Q178 448 183 455", 5); S("#ffe2a8", "M132 428L152 432M134 438L156 441", 4); Z("#3a2312", "M104 456H193Q196 470 186 470H110Q102 470 104 456Z", 6);
+    if (on("boots")) gearArt("boots", on("boots"));
     ctx.restore();
   }
+  ctx.translate(0, br * .5);
+  // концы платка за спиной
+  if (bare) { const f = Math.sin(t / (walk ? 110 : 420)) * (walk ? 12 : 6); ctx.save(); ctx.translate(126, 250); ctx.rotate((walk ? .5 : .1) + f * .02); Z("#fff3cf", "M6 -6Q-26 -10 -46 6L-32 12L-42 24Q-14 18 8 6Z", 9); ctx.restore(); }
   // задняя рука
-  ctx.save(); ctx.translate(86, 262); ctx.rotate(armSwing * .22); ctx.translate(-86, -262);
-  B("#b83524", 71, 256, 32, 84); R("#ffd43b", 71, 292, 32, 8); oval("#f2b98a", 88, 354, 22, 22); if (on("gloves")) { ctx.translate(88, 354); gearArt("gloves", on("gloves")); } ctx.restore();
-  // волосы сзади, рубаха, комбинезон
-  P("#7a4a26", [[104, 168], [150, 165], [152, 240], [126, 226], [104, 204]]);
-  B("#d8432f", 106, 240, 150, 134); R(look && look["#a83223"] || "#a83223", 108, 268, 146, 8);
-  P("#2f6fc0", [[128, 284], [232, 284], [232, 314], [252, 322], [252, 376], [110, 376], [110, 322], [128, 314]], 10);
-  R("#1f5a9e", 125, 240, 22, 50); R("#1f5a9e", 213, 240, 22, 50);
-  R("#4a2a10", 110, 357, 142, 14); R("#ffd43b", 168, 355, 24, 19);
-  B("#4b86d6", 151, 309, 58, 33); R("#a9cbf5", 153, 311, 54, 6);
-  oval("#ffd43b", 136, 292, 11, 11); oval("#ffd43b", 224, 292, 11, 11); if (on("armor")) gearArt("armor", on("armor"));
-  // лицо
-  P("#f7c79c", [[128, 160], [247, 160], [250, 208], [216, 240], [152, 240], [128, 212]]);
-  P("#fff3cf", [[158, 246], [204, 246], [181, 270]], 9); if (on("amulet")) { oval(O, 181, 282, 15, 15); oval(GEAR_TONE[on("amulet")][on("amulet") === "S" ? 2 : 0], 181, 282, 10, 10); oval("#fff", 177, 278, 3, 3); }
-  oval("#f0b98f", 124, 190, 16, 20); R("#d08a66", 121, 184, 7, 14);
-  oval("#ff8f8066", 158, 208, 17, 11); oval("#ff8f8066", 236, 208, 11, 10);
-  for (const x of [173, 221]) { oval("#fff", x, 182, 14, 13); oval("#2f7a45", x + 3, 183, 10, 10); R("#fff", x + 5, 176, 5, 5); }
-  R("#dc9a72", 204, 189, 11, 15);
-  R("#b0483a", 197, 233, 24, 9); P("#6b3f1d", [[166, 226], [206, 209], [249, 226], [229, 231], [207, 222], [188, 233]], 9);
-  if (noHat || on("helm")) { P("#f7c79c", [[126, 168], [134, 122], [160, 100], [212, 100], [240, 122], [249, 168]]); oval("#fff9", 176, 122, 16, 7); } else {
+  ctx.save(); ctx.translate(86, 262); ctx.rotate(armSwing * .28 + (walk ? 0 : Math.sin(t / 620) * .02)); ctx.translate(-86, -262);
+  Z("#dd9a6c", "M76 316H100V346H76Z"); Z("#b83524", "M70 262Q70 246 88 246Q108 248 107 266L105 316Q88 324 71 316Z"); Z("#ffd9a0", "M68 306Q87 316 107 306V322Q87 332 68 322Z", 7);
+  E("#f2b98a", 88, 354, 21, 20, 5); E("#f2b98a", 102, 346, 8, 11, 4); oval("#f2b98a", 94, 352, 11, 11); if (on("gloves")) { ctx.translate(88, 354); gearArt("gloves", on("gloves")); } ctx.restore();
+  // рубаха в клетку
+  const shirt = "M114 246Q146 234 181 238Q216 234 248 246Q264 256 260 300Q262 350 252 374H110Q100 350 102 300Q98 256 114 246Z";
+  Z("#d8432f", shirt); ctx.save(); ctx.clip(fpath(shirt)); S("#a83223", "M112 230V380M140 230V380M168 230V380M196 230V380M224 230V380M252 230V380", 9, .6); S("#a83223", "M90 262H270M90 292H270M90 322H270", 9, .6); S("#fff3cf", "M126 230V380M154 230V380M182 230V380M210 230V380M238 230V380M90 277H270M90 307H270", 2.4, .45); ctx.restore();
+  // комбинезон
+  S(O, "M122 244L138 292M240 244L224 292", 30); S("#1f5a9e", "M122 244L138 292M240 244L224 292", 20); S("#4b86d6", "M117 250L131 290M245 250L231 290", 3, .8);
+  const bib = "M126 292Q127 282 137 282H225Q235 282 236 292L238 314Q256 318 259 338Q262 362 254 378H108Q100 362 103 338Q106 318 124 314Z";
+  Z("#2f6fc0", bib, 10); ctx.save(); ctx.clip(fpath(bib)); ctx.globalAlpha = .22; oval("#0a1a3a", 100, 350, 46, 60); ctx.globalAlpha = 1; ctx.setLineDash([9, 7]); S("#a9cbf5", "M134 290H228M244 322Q252 330 252 350M118 322Q110 330 110 350", 3, .85); ctx.setLineDash([]); ctx.restore();
+  E("#ffd43b", 138, 294, 10, 10, 4); E("#ffd43b", 224, 294, 10, 10, 4); oval("#fff6c0", 135, 291, 3.6, 3.6); oval("#fff6c0", 221, 291, 3.6, 3.6);
+  // цыплёнок в кармане: то спрячется, то выглянет
+  if (bare) {
+    const q = t % 11000 / 1000, up = loc === "dungeon" ? .25 : q < .5 ? q * 2 : q < 7.5 ? 1 : q < 8 ? 1 - (q - 7.5) * 2 : q < 9.6 ? 0 : q < 9.9 ? .35 : 0, hop = walk ? Math.abs(armSwing) * 5 : Math.sin(t / 300) * 1.2, cy = 330 - up * 27 - hop, pk = beat(5300, 500) * 4;
+    if (up > .1) { E("#ffd43b", 181, cy, 21, 20, 5); S("#e8a91c", `M178 ${Math.round(cy) - 20}q-5 -8 -1 -11M183 ${Math.round(cy) - 20}q4 -8 9 -8`, 4); if (t % 3100 < 150) S(O, `M170 ${Math.round(cy) - 3}h6M187 ${Math.round(cy) - 3}h6`, 3.4); else for (const x of [173, 190]) { oval(O, x, cy - 3, 3.6, 4.4); oval("#fff", x + 1, cy - 4.6, 1.3, 1.3); } oval(O, 182, cy + 5 + pk * .3, 7.6, 5.4 + pk * .3); oval("#f08c00", 182, cy + 5 + pk * .3, 5.4, 3.4 + pk * .2); oval("#ff9f6b88", 167, cy + 4, 4, 2.6); oval("#ff9f6b88", 196, cy + 4, 4, 2.6); }
+  }
+  Z("#4b86d6", "M148 318Q181 325 214 318V338Q214 351 200 351H162Q148 351 148 338Z", 7); ctx.setLineDash([7, 6]); S("#d5e6fb", "M155 329Q181 334 207 329V337Q207 345 198 345H164Q155 345 155 337Z", 2.6, .8); ctx.setLineDash([]);
+  Z("#5b3214", "M106 356Q181 366 256 356V370Q181 381 106 370Z", 6); Z("#ffd43b", "M170 354H194Q198 354 198 358V374Q198 378 194 378H170Q166 378 166 374V358Q166 354 170 354Z", 6); R("#5b3214", 175, 362, 14, 8);
+  if (on("armor")) gearArt("armor", on("armor"));
+  // голова: слегка качается, иногда оглядывается
+  ctx.save(); ctx.translate(184, 244); ctx.rotate((walk ? step1 * .035 : Math.sin(t / 1300) * .022) + (calm ? beat(17000, 1500) * -.07 : 0)); ctx.translate(-184, -244 + br * .6);
+  Z(HR, "M108 150Q96 196 110 222Q120 238 140 234L142 158Z");
+  Z(SK, "M126 170Q124 146 150 146H224Q252 148 253 176Q258 214 236 236Q214 252 186 252Q150 252 134 228Q123 208 126 170Z");
+  ctx.save(); ctx.clip(fpath("M126 170Q124 146 150 146H224Q252 148 253 176Q258 214 236 236Q214 252 186 252Q150 252 134 228Q123 208 126 170Z")); ctx.globalAlpha = .5; oval(SK2, 122, 218, 22, 54); ctx.globalAlpha = .34; R("#7a3a1c", 120, 140, 140, 30); ctx.globalAlpha = 1; oval("#ff8f8077", 158, 217, 17, 12); oval("#ff8f8077", 242, 217, 12, 11); ctx.restore();
+  E("#f0b98f", 122, 198, 16, 20, 5); S(SK2, "M114 190Q126 190 124 204", 5); Z(HR, "M126 168Q142 172 140 196Q138 208 134 212Q128 196 126 190Z", 0);
+  if (bare) { Z("#fff3cf", "M138 240Q181 262 232 240Q238 252 222 259L185 279Q150 262 140 254Q134 248 138 240Z", 9); for (const [x, y] of [[156, 253], [173, 258], [194, 257], [214, 251], [183, 269]]) oval("#d8432f", x, y, 3.4, 3.4); }
+  // глаза, брови
+  const gaze = calm && t % 7000 > 5200 ? -5 : 3, blink = t % 3700 < 170 || t % 11100 < 560 && t % 11100 > 380, happy = calm && beat(15000, 2100) > .3;
+  for (const x of [176, 226]) {
+    if (happy) S(O, `M${x - 13} 194Q${x} 176 ${x + 13} 194`, 7); else if (blink) S(O, `M${x - 13} 190Q${x} 200 ${x + 13} 190`, 7);
+    else { E("#fff", x, 190, 14, 16, 4); E("#2f7a45", x + gaze, 191, 9.6, 11); oval("#58b06c", x + gaze, 195, 6, 5); oval("#10120c", x + gaze, 190, 5, 6); oval("#fff", x + gaze + 3.4, 185, 3.6, 3.6); if (sleepy) { Z("#eab487", `M${x - 19} 186V170H${x + 19}V186Q${x} 192 ${x - 19} 186Z`, 0); S(O, `M${x - 15} 186Q${x} 192 ${x + 15} 186`, 5); } }
+    const s = x < 200 ? 1 : -1, hi = calm ? beat(9000, 900) * 7 : 0, war = loc === "dungeon" && outfit ? 6 : 0; ctx.save(); ctx.translate(x, 168 - hi); ctx.rotate(s * (war ? .28 : -.1)); Z(HR, "M-18 5Q-14 -8 2 -8Q16 -7 18 3Q4 0 -18 5Z", 4); ctx.restore();
+  }
+  // рот, нос, усы
+  const yawn = sleepy ? beat(19000, 1700) : 0; if (yawn > .15) E("#6b1f22", 208, 243, 12, 6 + yawn * 9, 4); else { Z("#7a2426", happy ? "M184 234Q206 264 230 234Z" : "M188 236Q207 254 227 236Z", 6); oval("#ff8a8f", 207, happy ? 248 : 244, 9, 4); }
+  ctx.save(); ctx.translate(208, 222); ctx.rotate(walk ? armSwing * .05 : Math.sin(t / 55) * beat(8000, 700) * .07); ctx.scale(1, 1 + (happy ? .08 : 0)); ctx.translate(-208, -222);
+  Z(HR, "M208 214Q190 206 174 220Q160 232 147 226Q139 221 144 212Q128 220 138 236Q154 250 184 241Q200 236 208 229Q218 238 236 240Q262 243 268 224Q269 212 260 210Q262 222 251 226Q240 228 230 218Q218 207 208 214Z", 8); S("#a2673a", "M180 222Q166 236 150 234M228 224Q240 234 254 232", 4.5); ctx.restore();
+  E(sn === 3 ? "#f08a72" : "#eda678", 210, 207, 14, 12, 4); oval("#ffe3c4", 206, 202, 4.6, 3.4); oval("#c97f5588", 217, 212, 6, 4);
   // шляпа
-  oval(O, 180, 136, 139, 34); oval("#e9c25a", 180, 135, 129, 24); for (const x of [72, 96, 262, 285]) R("#c9982f", x, 129, 15, 6);
-  P("#e9c25a", [[109, 128], [124, 66], [156, 41], [210, 41], [244, 66], [257, 128]]);
-  for (const x of [132, 156, 180, 204, 228]) R("#c9982f", x, 52, 6, 40);
-  P("#c0392b", [[114, 97], [251, 97], [254, 122], [110, 122]], 0); R(O, 110, 122, 146, 6);
-  R("#6a9a2a", 240, 50, 7, 56); oval("#ffd43b", 247, 35, 11, 19);
+  if (noHat || on("helm")) { Z(SK, "M128 176Q128 104 186 100Q246 104 251 176Z", 0); S(O, "M124 176Q126 100 186 96Q248 100 255 176", 6); oval("#fff9", 176, 126, 17, 8); S(HR, "M150 112Q160 88 176 100M186 102Q196 80 208 98M214 108Q230 96 234 114", 6); } else {
+    ctx.save(); ctx.translate(184, 140); ctx.rotate(Math.sin(t / 1300 + 1) * .012 + (walk ? armSwing * .02 : 0)); ctx.translate(-184, -140 - (walk ? Math.abs(step1) * 4 : 0));
+    S(O, "M52 138L30 146M58 148L40 158M316 136L338 142M308 146L326 156M72 124L54 116", 9); S("#d9ab42", "M52 138L30 146M58 148L40 158M316 136L338 142M308 146L326 156M72 124L54 116", 4.5);
+    Z("#e9c25a", "M42 134Q58 114 112 118H256Q310 112 326 132Q318 152 262 158Q181 170 102 160Q50 152 42 134Z"); Z("#b98629", "M50 142Q104 158 181 158Q262 158 318 140Q304 154 262 158Q181 170 102 160Q66 155 50 142Z", 0);
+    S("#c9982f", "M62 130L84 138M84 122L106 132M300 126L280 136M276 120L262 130M70 142L96 148M296 144L272 149", 4.5); S("#ffe594", "M60 127Q82 120 108 122M266 122Q290 118 312 127", 5);
+    const crown = "M110 132Q110 84 130 58Q142 38 163 45Q182 54 201 43Q227 36 239 60Q256 88 256 132Q181 144 110 132Z";
+    Z("#f0cb63", crown); ctx.save(); ctx.clip(fpath(crown)); S("#c9982f", "M118 60L142 134M140 40L164 138M166 36L184 140M192 36L206 140M216 30L230 138M238 46L250 130", 4.5, .8); S("#c9982f", "M104 92Q181 106 262 90M108 74Q181 88 258 72", 3.6, .6); ctx.globalAlpha = .3; oval("#8a5a14", 112, 96, 24, 60); ctx.globalAlpha = .75; S("#fff0b0", "M206 56Q226 52 234 72", 8); ctx.restore();
+    Z("#c0392b", "M109 102Q181 118 256 102L257 127Q181 144 109 127Z", 6); S("#fff", "M116 109Q181 124 250 109", 4, .35);
+    // колосок и украшение по сезону
+    ctx.save(); ctx.translate(240, 118); ctx.rotate(.12 + Math.sin(t / 520) * .07 + armSwing * .1); S(O, "M0 0Q6 -44 2 -76", 10); S("#7aa832", "M0 0Q6 -44 2 -76", 5); for (let k = 0; k < 4; k++) for (const s of [-1, 1]) { ctx.save(); ctx.translate(3 + s * 6, -58 - k * 14); ctx.rotate(s * .5); E("#ffd43b", 0, 0, 5, 9, 3); ctx.restore(); } E("#ffe27a", 2, -116, 5, 10, 3); ctx.restore();
+    if (sn === 0) for (const [x, y, c] of [[138, 116, "#fff"], [160, 121, "#ffb3d1"]]) { for (let k = 0; k < 5; k++) E(c, x + Math.cos(k * 1.257) * 8, y + Math.sin(k * 1.257) * 8, 6.4, 6.4, 2.4); oval("#ffd43b", x, y, 5.4, 5.4); }
+    if (sn === 1) { const b = Math.abs(Math.sin(t / 130)); ctx.save(); ctx.translate(148, 42 + Math.sin(t / 700) * 4); for (const s of [-1, 1]) { ctx.save(); ctx.scale(s * (.35 + b * .65), 1); E("#ff9f1a", 13, -7, 12, 10, 3.4); E("#ffcf4d", 10, 7, 8, 7, 3.4); ctx.restore(); } E(O, 0, 0, 2.6, 11); ctx.restore(); }
+    if (sn === 2) { Z("#e8590c", "M146 130L142 118L126 120L134 110L124 98L138 100L142 84L152 98L166 92L162 106L174 114L158 116Z", 6); S("#ffc078", "M146 126L150 100M148 112L136 106M149 112L160 106", 3); }
+    if (sn === 3) { Z("#fff", "M124 66Q130 36 163 42Q182 52 201 40Q232 34 242 64Q230 76 218 66Q206 82 192 68Q176 80 164 66Q148 80 124 66Z", 7); Z("#fff", "M46 130Q62 110 108 116Q100 130 84 126Q70 136 46 130Z", 6); Z("#fff", "M262 118Q306 112 322 130Q304 136 292 126Q276 132 262 118Z", 6); S("#cfe4f7", "M136 62Q146 70 156 62M204 66Q212 70 220 60", 4); }
+    ctx.restore();
   }
   if (on("helm")) gearArt("helm", on("helm"));
+  // пар зимой, капля пота летом
+  if (sn === 3 && calm) { const k = t % 3400 / 1500; if (k < 1) { ctx.globalAlpha = (1 - k) * .8; oval("#fff", 262 + k * 46, 236 - k * 16, 8 + k * 14, 6 + k * 10); oval("#fff", 276 + k * 56, 228 - k * 24, 5 + k * 9, 4 + k * 8); ctx.globalAlpha = 1; } }
+  if (sn === 1 && !dark() && loc === "farm") { const k = t % 5200 / 1500; if (k < 1) { ctx.globalAlpha = 1 - k * k; E("#8fd3ff", 140, 182 + k * 42, 5, 7.6, 3); ctx.globalAlpha = 1; } }
+  ctx.restore();
+  if (on("amulet")) { S("#c9962f", "M142 250Q181 274 224 250", 5); oval(O, 181, 282, 15, 15); oval(GEAR_TONE[on("amulet")][on("amulet") === "S" ? 2 : 0], 181, 282, 10, 10); oval("#fff", 177, 278, 3, 3); }
+  // зимний шарф
+  if (sn === 3 && bare && !on("amulet")) { Z("#2f9e58", "M132 238Q181 262 238 238Q246 254 234 264Q181 284 138 264Q126 254 132 238Z", 9); Z("#2f9e58", "M206 268L232 262L238 312L212 316Z", 9); S("#fff3cf", "M150 250L146 268M176 256L174 274M202 257L204 272M224 250L230 264M212 288L236 284M214 302L238 298", 6); }
   if (on("shield")) { ctx.save(); ctx.translate(74, 338); ctx.scale(.98, .98); gearArt("shield", on("shield")); ctx.restore(); }
-  // передняя рука с предметом
-  ctx.translate(270, 262); ctx.rotate(hold.angle - armSwing * .22);
+  // передняя рука: держит вещь, а без дела иногда машет тебе
+  const wv = calm ? Math.min(1, beat(15000, 2100) * 2.2) : 0;
+  ctx.translate(270, 262); ctx.rotate(hold.angle - armSwing * .28 - wv * 2.45 + (wv > .9 ? Math.sin(t / 95) * .22 : 0));
   if (hold.back) { ctx.save(); ctx.translate(0, 96); ctx.scale(1 / .088, 1 / .088); hold.back(); ctx.restore(); }
-  B("#d8432f", -17, -6, 34, 88); oval("#f2b98a", 0, 96, 21, 21); if (on("gloves")) { ctx.translate(0, 96); gearArt("gloves", on("gloves")); }
+  Z("#eda678", "M-13 50H13V84H-13Z"); Z("#d8432f", "M-19 2Q-19 -14 0 -14Q19 -14 19 2L17 56Q0 64 -17 56Z"); S("#a83223", "M-15 12H15M-15 34H15", 8, .6); Z("#ffd9a0", "M-20 46Q0 56 20 46V62Q0 72 -20 62Z", 7);
+  if (wv > .5) { for (const [x, y] of [[-15, 112], [-5, 119], [6, 119], [16, 111]]) E("#f2b98a", x, y, 5.6, 11, 4); E("#f2b98a", 21, 92, 9, 6.4, 4); } E("#f2b98a", 0, 96, 20, 20, 5); if (wv <= .5) { E("#f2b98a", -13, 90, 7.6, 11, 4); oval("#f2b98a", -6, 97, 11, 12); S(SK2, "M4 104V112M12 101V108", 3.4); } else for (const x of [-15, -5, 6, 16]) oval("#f2b98a", x * .8, 106, 5, 8);
+  if (on("gloves")) { ctx.translate(0, 96); gearArt("gloves", on("gloves")); }
   ctx.restore();
 }
 function man() {
